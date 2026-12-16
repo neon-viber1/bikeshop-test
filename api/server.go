@@ -41,6 +41,7 @@ func newRouter(store *Store) *http.ServeMux {
 	mux.HandleFunc("GET /api/repairs/{id}", a.getRepair)
 	mux.HandleFunc("PATCH /api/repairs/{id}/status", a.updateRepairStatus)
 	mux.HandleFunc("GET /api/mechanics", a.listMechanics)
+	mux.HandleFunc("GET /api/search", a.search)
 	return mux
 }
 

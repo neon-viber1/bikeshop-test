@@ -42,6 +42,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes
 - `PATCH /api/repairs/:id/status` – body `{status}`. Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
+- `GET /api/search?q=&limit=` – returns `{customers, bikes, repairs, customersTotal, bikesTotal, repairsTotal}`. `q` is a case-insensitive substring match on customer name, phone or email, bike brand, model, frame number or owner, and repair number, problem, status or bike/owner (a query with at least 3 digits also matches phones ignoring spaces, `+`, `-` and brackets). Each group holds at most `limit` entries (default 8, 1 to 20, otherwise 400 with `field: "limit"`); repairs are newest first and include their `bike` and `customer`. A blank `q` returns empty groups
 
 The dev server starts with 12 customers, 25 bikes, 3 mechanics, 10 repairs and 30 parts; tests start with an empty store.
 
@@ -65,6 +66,10 @@ links and the browser's Back/Forward buttons show the same list.
 ## Repair order page
 
 `/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history and only the next statuses the API allows (buttons). The Workshop page lists every repair with a link to its page.
+
+## Global search
+
+The header of every page has a "Search everything" box. Type at least 2 characters to find repairs, bikes and customers (by name, phone, email, brand, model, frame number, repair number or problem text). Press `/` anywhere to focus it, use ArrowUp/ArrowDown to pick a result, Enter to open it and Escape to clear it. A repair opens `/repairs/:id`; a bike or customer opens `/customers` filtered by its frame number or name.
 
 ## Build
 
