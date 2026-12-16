@@ -1,3 +1,4 @@
+import { translate, type MessageKey, type Params } from './i18n'
 import type { Part } from './parts'
 
 export const MAX_CSV_BYTES = 1048576
@@ -77,10 +78,16 @@ function detectSeparator(text: string): string {
 export interface ParsedRow {
   line: number
   part?: Omit<Part, 'id'>
+  /** English text of the problem (for logs and tests); the page shows `issue` in the active language. */
   error?: string
+  issue?: Issue
 }
 
-export type ParseResult = { error: string; rows?: undefined } | { error?: undefined; rows: ParsedRow[] }
+/** A problem with a file or row as a catalogue key, so it can be shown in the active language. */
+export interface Issue { key: MessageKey; params?: Params }
+const english = (i: Issue) => translate('en', i.key, i.params)
+
+export type ParseResult = { error: string; issue: Issue; rows?: undefined } | { error?: undefined; issue?: undefined; rows: ParsedRow[] }
 
 const wholeNumber = /^\d+$/
 
@@ -94,10 +101,14 @@ export function parsePriceCents(s: string): number | null {
 
 export function parseParts(text: string): ParseResult {
   const { records } = parseCsv(text)
-  if (records.length === 0) return { error: 'Missing required column(s): ' + REQUIRED_COLUMNS.join(', ') }
+  const columnsIssue = (list: readonly string[]): ParseResult => {
+    const issue: Issue = { key: 'csv.error.missingColumns', params: { columns: list.join(', ') } }
+    return { error: english(issue), issue }
+  }
+  if (records.length === 0) return columnsIssue(REQUIRED_COLUMNS)
   const header = records[0].cells.map((h) => h.trim().toLowerCase())
   const missing = REQUIRED_COLUMNS.filter((c) => !header.includes(c))
-  if (missing.length) return { error: `Missing required column(s): ${missing.join(', ')}` }
+  if (missing.length) return columnsIssue(missing)
   const idx = Object.fromEntries(REQUIRED_COLUMNS.map((c) => [c, header.indexOf(c)])) as Record<
     (typeof REQUIRED_COLUMNS)[number],
     number
@@ -106,25 +117,28 @@ export function parseParts(text: string): ParseResult {
   const seen = new Map<string, number>()
   const rows: ParsedRow[] = []
   for (const rec of records.slice(1)) {
-    const fail = (error: string) => rows.push({ line: rec.line, error })
+    const fail = (key: MessageKey, params?: Params) => {
+      const issue = { key, params }
+      rows.push({ line: rec.line, error: english(issue), issue })
+    }
     if (rec.cells.length < need) {
-      fail('Row has too few columns')
+      fail('csv.error.tooFewColumns')
       continue
     }
     const get = (c: (typeof REQUIRED_COLUMNS)[number]) => rec.cells[idx[c]].trim()
     const sku = get('sku')
     const name = get('name')
-    if (!sku) { fail('SKU is required'); continue }
-    if (!name) { fail('Name is required'); continue }
+    if (!sku) { fail('csv.error.sku'); continue }
+    if (!name) { fail('csv.error.name'); continue }
     const priceCents = parsePriceCents(get('price'))
-    if (priceCents === null) { fail('Price must be a number like 12.50 or 12,50'); continue }
+    if (priceCents === null) { fail('csv.error.price'); continue }
     const stockS = get('stock')
-    if (!wholeNumber.test(stockS) || !Number.isSafeInteger(Number(stockS))) { fail('Stock must be a whole number of 0 or more'); continue }
+    if (!wholeNumber.test(stockS) || !Number.isSafeInteger(Number(stockS))) { fail('csv.error.stock'); continue }
     const minS = get('minimum')
-    if (!wholeNumber.test(minS) || !Number.isSafeInteger(Number(minS))) { fail('Minimum must be a whole number of 0 or more'); continue }
+    if (!wholeNumber.test(minS) || !Number.isSafeInteger(Number(minS))) { fail('csv.error.minimum'); continue }
     const key = sku.toLowerCase()
     const first = seen.get(key)
-    if (first !== undefined) { fail(`Duplicate SKU, first seen on line ${first}`); continue }
+    if (first !== undefined) { fail('csv.error.duplicate', { line: first }); continue }
     seen.set(key, rec.line)
     rows.push({ line: rec.line, part: { sku, name, priceCents, stock: Number(stockS), minimumStock: Number(minS) } })
   }

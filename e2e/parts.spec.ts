@@ -41,7 +41,7 @@ test('AC1: Parts nav link opens a table with price formatting', async ({ page, r
   for (const h of ['SKU', 'Name', 'Price', 'Stock', 'Minimum']) {
     await expect(page.getByRole('columnheader', { name: h, exact: true })).toBeVisible()
   }
-  await expect(row(page, p).getByRole('cell', { name: '€ 12,50', exact: true })).toBeVisible()
+  await expect(row(page, p).getByRole('cell', { name: '€12.50', exact: true })).toBeVisible()
   await shot(page, '10-parts-table.png')
 })
 

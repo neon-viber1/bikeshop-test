@@ -4,22 +4,23 @@ import AdjustStockDialog from '../components/AdjustStockDialog.vue'
 import PartsImport from '../components/PartsImport.vue'
 import { formatPrice, isLow, listParts, type Part } from '../parts'
 import { refreshLowCount } from '../partsStore'
+import { failure, formatNumber, msg, t, type Msg } from '../i18n'
 
 const parts = ref<Part[]>([])
 const lowOnly = ref(false)
 const loading = ref(true)
-const error = ref('')
+const error = ref<Msg | null>(null)
 const adjusting = ref<Part | null>(null)
 const filterBox = ref<HTMLInputElement | null>(null)
 let opener: HTMLElement | null = null
 
 async function load() {
   loading.value = true
-  error.value = ''
+  error.value = null
   try {
     parts.value = await listParts(lowOnly.value)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not load parts.'
+    error.value = failure(e, 'parts.loadError')
   } finally {
     loading.value = false
   }
@@ -52,20 +53,20 @@ function onSaved(updated: Part) {
 </script>
 
 <template>
-  <h1>Parts</h1>
+  <h1>{{ t('parts.title') }}</h1>
   <PartsImport @imported="load(); refreshLowCount()" />
-  <label><input ref="filterBox" v-model="lowOnly" type="checkbox" /> Low stock only</label>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <p v-else-if="loading && parts.length === 0">Loading…</p>
+  <label><input ref="filterBox" v-model="lowOnly" type="checkbox" /> {{ t('parts.lowOnly') }}</label>
+  <p v-if="error" role="alert">{{ msg(error) }}</p>
+  <p v-else-if="loading && parts.length === 0">{{ t('common.loading') }}</p>
   <table v-else>
     <thead>
       <tr>
-        <th>SKU</th>
-        <th>Name</th>
-        <th>Price</th>
-        <th>Stock</th>
-        <th>Minimum</th>
-        <th>Actions</th>
+        <th>{{ t('parts.col.sku') }}</th>
+        <th>{{ t('parts.col.name') }}</th>
+        <th>{{ t('parts.col.price') }}</th>
+        <th>{{ t('parts.col.stock') }}</th>
+        <th>{{ t('parts.col.minimum') }}</th>
+        <th>{{ t('parts.col.actions') }}</th>
       </tr>
     </thead>
     <tbody>
@@ -74,11 +75,11 @@ function onSaved(updated: Part) {
         <td>{{ p.name }}</td>
         <td>{{ formatPrice(p.priceCents) }}</td>
         <td data-col="stock">
-          <span data-testid="stock">{{ p.stock }}</span>
-          <span v-if="isLow(p)" class="low-flag"><span aria-hidden="true">⚠</span> Low stock</span>
+          <span data-testid="stock">{{ formatNumber(p.stock) }}</span>
+          <span v-if="isLow(p)" class="low-flag"><span aria-hidden="true">⚠</span> {{ t('parts.low') }}</span>
         </td>
-        <td>{{ p.minimumStock }}</td>
-        <td><button type="button" @click="open(p, $event)">Adjust stock</button></td>
+        <td>{{ formatNumber(p.minimumStock) }}</td>
+        <td><button type="button" @click="open(p, $event)">{{ t('parts.adjust') }}</button></td>
       </tr>
     </tbody>
   </table>
