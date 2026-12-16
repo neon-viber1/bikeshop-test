@@ -1,7 +1,7 @@
 export interface Customer { id: string; name: string; phone: string; email: string }
 export interface Bike { id: string; customerId: string; brand: string; model: string; frameNumber: string; type: string }
 export interface Mechanic { id: string; name: string }
-export interface Repair { id: string; number: string; bikeId: string; description: string; status: string; mechanicId: string }
+export interface Repair { id: string; number: string; bikeId: string; description: string; status: string; mechanicId: string; urgent?: boolean }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public field = '') {
@@ -33,7 +33,7 @@ export const listMechanics = () => call<Mechanic[]>('/mechanics')
 export const createCustomer = (c: { name: string; phone: string; email: string }) => post<Customer>('/customers', c)
 export const deleteCustomer = (id: string) => call<unknown>(`/customers/${id}`, { method: 'DELETE' })
 export const createBike = (b: Omit<Bike, 'id'>) => post<Bike>('/bikes', b)
-export const createRepair = (r: { bikeId: string; description: string; mechanicId?: string }) => post<Repair>('/repairs', r)
+export const createRepair = (r: { bikeId: string; description: string; mechanicId?: string; urgent?: boolean }) => post<Repair>('/repairs', r)
 
 export async function listAllBikes(q = ''): Promise<Bike[]> {
   const out: Bike[] = []

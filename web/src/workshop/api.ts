@@ -7,6 +7,7 @@ export interface Repair {
   description: string
   status: Status
   mechanicId: string
+  urgent?: boolean
   updatedAt: string
 }
 export interface Mechanic { id: string; name: string }

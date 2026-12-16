@@ -30,14 +30,16 @@ type StockChange struct {
 
 // Repair is a repair order for a bike.
 type Repair struct {
-	ID          string    `json:"id"`
-	Number      string    `json:"number"`
-	BikeID      string    `json:"bikeId"`
-	Description string    `json:"description"`
-	Status      string    `json:"status"`
-	MechanicID  string    `json:"mechanicId"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string `json:"id"`
+	Number      string `json:"number"`
+	BikeID      string `json:"bikeId"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	MechanicID  string `json:"mechanicId"`
+	// Urgent repairs are always accepted on an open planning day, also above 8 hours.
+	Urgent    bool      `json:"urgent"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// Version counts the changes made to the repair and backs its ETag. It is
 	// not part of the JSON shape. Every change to a repair must go through a
 	// Store method that checks the caller's If-Match against it and bumps it
@@ -88,6 +90,8 @@ type RepairWithHistory struct {
 	Totals  Totals         `json:"totals"`
 	// Quote is the repair's latest quote, or null.
 	Quote *QuoteInfo `json:"quote"`
+	// Plan is the repair's planning (mechanic, day, hours), or null.
+	Plan *Plan `json:"plan"`
 }
 
 // RepairPart is a part line on a repair. The unit price is the part's price
@@ -207,10 +211,10 @@ type BikePage struct {
 type BikeQuery struct {
 	Q          string
 	CustomerID string
-	Type     string
-	Page     int
-	PageSize int
-	Sort     string
+	Type       string
+	Page       int
+	PageSize   int
+	Sort       string
 }
 
 var (
@@ -252,6 +256,7 @@ type Store struct {
 	quoteCodes  map[string]string // secret code -> quote id
 	latestQuote map[string]string // repair id -> quote id
 	quoteSeq    int
+	plans       map[string]Plan // repair id -> plan
 	now         func() time.Time
 }
 
@@ -270,6 +275,7 @@ func NewStore() *Store {
 		quotes:      map[string]*Quote{},
 		quoteCodes:  map[string]string{},
 		latestQuote: map[string]string{},
+		plans:       map[string]Plan{},
 		now:         time.Now,
 	}
 }

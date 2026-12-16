@@ -1,0 +1,197 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  ApiError, getPlanning, listRepairs, planRepair,
+  type PlanningCell, type PlanningWeek, type Repair,
+} from '../api'
+
+const route = useRoute()
+const router = useRouter()
+
+const week = ref<PlanningWeek | null>(null)
+const repairs = ref<Repair[]>([])
+const loading = ref(true)
+const loadError = ref('')
+const error = ref('')
+const notice = ref('')
+const busy = ref(false)
+
+const repairId = ref('')
+const mechanicId = ref('')
+const date = ref('')
+const hours = ref('')
+
+const CAPACITY = 8
+const weekParam = computed(() => (typeof route.query.week === 'string' ? route.query.week : ''))
+
+// plain calendar date arithmetic (no time zones involved)
+function shiftDate(d: string, days: number): string {
+  const [y, m, day] = d.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, day + days))
+  return t.toISOString().slice(0, 10)
+}
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const [w, r] = await Promise.all([getPlanning(weekParam.value || undefined), listRepairs()])
+    week.value = w
+    repairs.value = r.filter((x) => x.status !== 'collected' && x.status !== 'cancelled')
+    if (!w.days.some((d) => d.date === date.value && d.open)) date.value = w.days.find((d) => d.open)?.date ?? ''
+    if (!mechanicId.value && w.mechanics.length) mechanicId.value = w.mechanics[0].id
+  } catch (e) {
+    loadError.value = e instanceof ApiError && e.status === 400 ? 'That week is not a valid date.' : 'The planning could not be loaded.'
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+watch(weekParam, load)
+
+const go = (w: string | null) => router.push({ path: '/planning', query: w ? { week: w } : {} })
+const prevWeek = () => week.value && go(shiftDate(week.value.weekStart, -7))
+const nextWeek = () => week.value && go(shiftDate(week.value.weekStart, 7))
+const thisWeek = () => go(null)
+
+const openDays = computed(() => week.value?.days.filter((d) => d.open) ?? [])
+const dayLabel = (d: { weekday: string; date: string }) => `${d.weekday} ${d.date}`
+const hrs = (n: number) => String(Math.round(n * 100) / 100)
+
+function cellOf(mid: string, d: string): PlanningCell | undefined {
+  return week.value?.mechanics.find((m) => m.id === mid)?.days.find((c) => c.date === d)
+}
+const repairLabel = (r: Repair) => `${r.number} – ${r.description}${r.urgent ? ' (Urgent)' : ''}`
+
+function planHere(mid: string, d: string) {
+  mechanicId.value = mid
+  date.value = d
+}
+
+async function submit() {
+  error.value = ''
+  notice.value = ''
+  const h = Number(hours.value.replace(',', '.'))
+  if (!repairId.value) { error.value = 'Choose a repair to plan.'; return }
+  if (!mechanicId.value || !date.value) { error.value = 'Choose a mechanic and a day.'; return }
+  if (!hours.value.trim() || !Number.isFinite(h) || h <= 0) { error.value = 'Enter the estimated hours, for example 2 or 1.5.'; return }
+  if (busy.value) return
+  busy.value = true
+  try {
+    const r = await planRepair(repairId.value, mechanicId.value, date.value, h)
+    const mech = week.value?.mechanics.find((m) => m.id === mechanicId.value)?.name ?? mechanicId.value
+    notice.value = `${r.number} is planned on ${mech}, ${date.value}, ${hrs(h)} h.`
+    hours.value = ''
+    repairId.value = ''
+  } catch (e) {
+    error.value = e instanceof ApiError && e.status === 412
+      ? 'This repair was changed by someone else. Your change was not saved; try again.'
+      : e instanceof Error ? e.message : 'The repair could not be planned.'
+  } finally {
+    busy.value = false
+  }
+  try { await load() } catch { /* keep current view */ }
+}
+</script>
+
+<template>
+  <h1>Planning</h1>
+  <div class="weeknav" role="group" aria-label="Week">
+    <button type="button" data-testid="week-prev" @click="prevWeek">Previous week</button>
+    <button type="button" data-testid="week-today" @click="thisWeek">This week</button>
+    <button type="button" data-testid="week-next" @click="nextWeek">Next week</button>
+    <span v-if="week" data-testid="week-label">Week of {{ week.weekStart }}</span>
+  </div>
+
+  <p v-if="loading && !week">Loading the planning…</p>
+  <div v-else-if="loadError" role="alert" class="err-box">{{ loadError }} <button type="button" @click="load">Retry</button></div>
+  <template v-else-if="week">
+    <form class="plan-form" data-testid="plan-form" @submit.prevent="submit">
+      <h2>Plan a repair</h2>
+      <label>Repair
+        <select v-model="repairId" data-testid="plan-repair-select">
+          <option value="">Choose a repair</option>
+          <option v-for="r in repairs" :key="r.id" :value="r.id">{{ repairLabel(r) }}</option>
+        </select>
+      </label>
+      <label>Mechanic
+        <select v-model="mechanicId" data-testid="plan-mechanic">
+          <option v-for="m in week.mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
+        </select>
+      </label>
+      <label>Day
+        <select v-model="date" data-testid="plan-day">
+          <option v-for="d in openDays" :key="d.date" :value="d.date">{{ dayLabel(d) }}</option>
+        </select>
+      </label>
+      <label>Hours
+        <input v-model="hours" type="text" inputmode="decimal" size="4" data-testid="plan-hours" />
+      </label>
+      <button type="submit" data-testid="plan-submit" :disabled="busy">Plan</button>
+    </form>
+    <p v-if="error" role="alert" class="err-box" data-testid="planning-error">{{ error }}</p>
+    <p v-if="notice" role="status" class="ok-box" data-testid="planning-notice">{{ notice }}</p>
+
+    <table class="grid" data-testid="planning-grid">
+      <caption class="sr-only">Planning per mechanic and day</caption>
+      <thead>
+        <tr>
+          <th scope="col">Mechanic</th>
+          <th v-for="d in week.days" :key="d.date" scope="col" :data-testid="`planning-day-${d.date}`">
+            {{ d.weekday }}<br /><small>{{ d.date }}</small>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="m in week.mechanics" :key="m.id">
+          <th scope="row">{{ m.name }}</th>
+          <td
+            v-for="d in week.days"
+            :key="d.date"
+            :class="{ closed: !d.open, over: cellOf(m.id, d.date)?.overBooked }"
+            :data-testid="`planning-cell-${m.id}-${d.date}`"
+          >
+            <template v-if="!d.open">
+              <strong>Closed</strong>
+              <small class="reason">{{ d.closedReason }}</small>
+            </template>
+            <template v-else-if="cellOf(m.id, d.date)">
+              <span class="hours" data-testid="cell-hours">{{ hrs(cellOf(m.id, d.date)!.plannedHours) }} / {{ CAPACITY }} h</span>
+              <strong v-if="cellOf(m.id, d.date)!.overBooked" class="over-text" data-testid="cell-over">
+                ⚠ Over-booked: {{ hrs(cellOf(m.id, d.date)!.plannedHours) }} h planned
+              </strong>
+              <ul>
+                <li v-for="e in cellOf(m.id, d.date)!.entries" :key="e.repairId" data-testid="cell-entry">
+                  <router-link :to="`/repairs/${e.repairId}`">{{ e.number }}</router-link>
+                  {{ hrs(e.hours) }} h
+                  <span v-if="e.urgent" class="urgent" data-testid="urgent-badge">⚠ Urgent</span>
+                </li>
+              </ul>
+              <button type="button" class="here" :aria-label="`Plan on ${m.name}, ${d.date}`" @click="planHere(m.id, d.date)">Plan here</button>
+            </template>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </template>
+</template>
+
+<style scoped>
+.weeknav { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+.plan-form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; margin-bottom: 1rem; }
+.plan-form h2 { flex-basis: 100%; margin: 0; font-size: 1.1rem; }
+.plan-form label { display: grid; gap: 0.15rem; }
+.grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.grid th, .grid td { border: 1px solid #c8ccd4; padding: 0.4rem; vertical-align: top; text-align: left; }
+.grid td.closed { background: repeating-linear-gradient(45deg, #eee, #eee 8px, #e0e0e0 8px, #e0e0e0 16px); }
+.grid td.over { background: #fdecea; }
+.grid ul { list-style: none; margin: 0.25rem 0; padding: 0; }
+.reason { display: block; }
+.hours { display: block; font-weight: 600; }
+.over-text { display: block; color: #7a1410; }
+.urgent { color: #7a1410; background: #fdecea; border: 1px solid #b3261e; border-radius: 4px; padding: 0 0.3rem; font-weight: bold; font-size: 0.85rem; }
+.err-box { background: #fdecea; border: 1px solid #b3261e; color: #7a1410; padding: 0.5rem 0.75rem; border-radius: 6px; }
+.ok-box { background: #e8f5e9; border: 1px solid #2e7d32; padding: 0.5rem 0.75rem; border-radius: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>

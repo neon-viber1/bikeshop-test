@@ -184,6 +184,7 @@ async function moveRepair(id: string, to: Status, refocus = false) {
             @dragend="onDragEnd"
           >
             <strong class="number"><RouterLink :to="`/repairs/${r.id}`" draggable="false">{{ r.number }}</RouterLink></strong>
+            <span v-if="r.urgent" class="urgent" data-testid="urgent-badge">⚠ Urgent</span>
             <span class="bike">{{ bikeName(r) }}</span>
             <span class="customer">{{ customerName(r) }}</span>
             <span class="mechanic">{{ mechanicName(r) }}</span>
@@ -218,6 +219,7 @@ ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .card { display: grid; gap: 0.15rem; background: #fff; border: 1px solid #c8ccd4; border-radius: 6px; padding: 0.5rem; cursor: grab; }
 .card:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
 .card.pending { opacity: 0.7; }
+.urgent { color: #7a1410; background: #fdecea; border: 1px solid #b3261e; border-radius: 4px; padding: 0 0.4rem; font-weight: bold; justify-self: start; }
 .moves { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
 .moves button:focus-visible, select:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
 .move-alert, .load-error { background: #fdecea; border: 1px solid #b3261e; color: #7a1410; padding: 0.5rem 0.75rem; border-radius: 6px; margin-bottom: 1rem; }

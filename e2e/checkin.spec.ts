@@ -34,7 +34,7 @@ async function mkBike(request: APIRequestContext, customerId: string, tag = uid(
   return (await res.json()) as { id: string; brand: string; model: string; frameNumber: string }
 }
 async function repairsOf(request: APIRequestContext, bikeId: string) {
-  return (await (await request.get(`${API}/repairs?bikeId=${bikeId}`)).json()) as { id: string; number: string; status: string; mechanicId: string }[]
+  return (await (await request.get(`${API}/repairs?bikeId=${bikeId}`)).json()) as { id: string; number: string; status: string; mechanicId: string; urgent: boolean }[]
 }
 async function bikesFor(request: APIRequestContext, q: string) {
   return (await (await request.get(`${API}/bikes?q=${encodeURIComponent(q)}&pageSize=100`)).json()) as {
@@ -521,6 +521,7 @@ test('AC11 the whole flow works with the keyboard only', async ({ page, request 
   await page.keyboard.press('Tab')
   await page.keyboard.type('Keyboard repair')
   await page.keyboard.press('Tab') // mechanic
+  await page.keyboard.press('Tab') // urgent
   await page.keyboard.press('Tab') // submit
   await expect(page.getByRole('button', { name: 'Check in' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -529,4 +530,28 @@ test('AC11 the whole flow works with the keyboard only', async ({ page, request 
   const bikes = await bikesFor(request, 'E2E-' + tag)
   expect(bikes.total).toBe(1)
   expect(await repairsOf(request, bikes.items[0].id)).toHaveLength(1)
+})
+
+test('urgent can be set at check-in and is off by default', async ({ page, request }) => {
+  const c = await mkCustomer(request)
+  const urgentBike = await mkBike(request, c.id)
+  const normalBike = await mkBike(request, c.id)
+  await page.goto('/workshop/check-in')
+  await pickCustomer(page, c.email)
+  await expect(page.getByLabel('Urgent')).not.toBeChecked()
+  await page.getByLabel(new RegExp(urgentBike.frameNumber)).check()
+  await page.getByLabel('Description').fill('Brakes failed')
+  await page.getByLabel('Urgent').check()
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Repair R-\d{4} registered/)
+  expect((await repairsOf(request, urgentBike.id))[0]).toMatchObject({ urgent: true })
+
+  await page.getByRole('button', { name: 'Check in another bike' }).click()
+  await pickCustomer(page, c.email)
+  await expect(page.getByLabel('Urgent')).not.toBeChecked()
+  await page.getByLabel(new RegExp(normalBike.frameNumber)).check()
+  await page.getByLabel('Description').fill('Flat tyre')
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Repair R-\d{4} registered/)
+  expect((await repairsOf(request, normalBike.id))[0]).toMatchObject({ urgent: false })
 })

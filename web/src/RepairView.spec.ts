@@ -33,6 +33,29 @@ async function open(handler: (url: string, init?: RequestInit) => Promise<Respon
 
 afterEach(() => vi.unstubAllGlobals())
 
+describe('RepairView urgent', () => {
+  it('shows the urgent flag and toggles it with If-Match', async () => {
+    let urgent = false
+    const calls: any[] = []
+    const w = await open((url, init) => {
+      if (url.endsWith('/mechanics')) return json([{ id: 'mech-1', name: 'Mo' }])
+      if (url.includes('/bikes/')) return json(bike)
+      if (url === '/api/repairs/r1/urgent') {
+        calls.push([init?.method, JSON.parse(String(init?.body)), (init?.headers as any)['If-Match']])
+        urgent = true
+        return json({ ...repair('received'), urgent })
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ...repair('received'), urgent }), { status: 200, headers: { ETag: '"2"' } }))
+    })
+    expect(w.get('[data-testid="urgent"]').text()).toContain('No')
+    await w.get('[data-testid="urgent-toggle"]').trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([['PATCH', { urgent: true }, '"2"']])
+    expect(w.get('[data-testid="urgent-badge"]').text()).toContain('Urgent')
+    expect(w.get('[data-testid="urgent-toggle"]').text()).toBe('Make not urgent')
+  })
+})
+
 describe('RepairView', () => {
   it('shows the loaded repair', async () => {
     const w = await open((url) =>
