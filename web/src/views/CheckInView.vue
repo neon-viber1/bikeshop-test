@@ -194,6 +194,7 @@ async function submit() {
   }
   busy.value = true
   let step = ''
+  let customerMadeNow = false
   try {
     step = 'customer'
     let customer = selectedCustomer.value
@@ -203,6 +204,7 @@ async function submit() {
           name: newCustomer.name.trim(), phone: newCustomer.phone.trim(), email: newCustomer.email.trim(),
         })
         customers.value.push(createdCustomer.value)
+        customerMadeNow = true
       }
       customer = createdCustomer.value
     }
@@ -231,6 +233,16 @@ async function submit() {
       const key = err.field
       if (step === 'bike' && key === 'frameNumber' && err.status === 409) {
         errors.frameNumber = 'Frame number already in use'
+        // The frame number was taken after the page loaded: undo the customer created in this submit,
+        // so it is not left behind without a bike or repair.
+        const made = createdCustomer.value
+        if (customerMadeNow && made) {
+          try {
+            await api.deleteCustomer(made.id)
+            customers.value = customers.value.filter((c) => c.id !== made.id)
+            createdCustomer.value = null
+          } catch { /* keep it in createdCustomer so a retry reuses it instead of creating another */ }
+        }
         try {
           const found = await api.listAllBikes(newBike.frameNumber.trim())
           frameConflict.value = found.find((b) => b.frameNumber.toLowerCase() === newBike.frameNumber.trim().toLowerCase()) || null

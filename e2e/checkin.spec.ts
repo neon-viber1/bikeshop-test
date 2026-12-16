@@ -230,6 +230,41 @@ test('AC6 a new customer with a frame number in use is stopped before the custom
   expect(await customersWith(request, email)).toHaveLength(0)
 })
 
+test('AC6 a frame number taken after the page loaded leaves no orphan customer behind', async ({ page, request }) => {
+  const tag = uid()
+  const email = `${tag}@e2e.example.com`
+  const phone = `+31 6 ${Math.floor(10000000 + Math.random() * 89999999)}`
+  const owner = await mkCustomer(request)
+  await page.goto('/workshop/check-in')
+  await page.getByRole('button', { name: 'New customer' }).click()
+  // another counter registers the frame number after this page has loaded its bikes
+  const frame = 'RACE-' + tag
+  const other = await request.post(`${API}/bikes`, {
+    data: { customerId: owner.id, brand: 'X', model: 'Y', frameNumber: frame, type: 'city' },
+  })
+  expect(other.status()).toBe(201)
+  await page.getByLabel('Name', { exact: true }).fill('New ' + tag)
+  await page.getByLabel('Phone').fill(phone)
+  await page.getByLabel('Email (optional)').fill(email)
+  await page.getByLabel('Brand').fill('B' + tag)
+  await page.getByLabel('Model').fill('M' + tag)
+  await page.getByLabel('Frame number').fill(frame)
+  await page.getByLabel('Type').selectOption('city')
+  await page.getByLabel('Description').fill('x')
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByText('Frame number already in use')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use this bike' })).toBeVisible()
+  expect(await customersWith(request, email)).toHaveLength(0)
+  expect((await bikesFor(request, frame)).total).toBe(1)
+  await page.getByRole('button', { name: 'Use this bike' }).click()
+  await expect(page.getByTestId('selected-customer')).toContainText(owner.name)
+  expect(await customersWith(request, email)).toHaveLength(0)
+  // the same phone is not reported as a duplicate of an orphan
+  await page.getByRole('button', { name: 'New customer' }).click()
+  await page.getByLabel('Phone').fill(phone)
+  await expect(page.getByText('A customer with this phone or email already exists')).toHaveCount(0)
+})
+
 test('AC7 open repair on the bike warns with its number and needs a tick', async ({ page, request }) => {
   const c = await mkCustomer(request)
   const b = await mkBike(request, c.id)

@@ -31,6 +31,7 @@ export const OPEN_STATUSES = ['received', 'diagnosed', 'waiting_for_parts', 'in_
 export const listCustomers = () => call<Customer[]>('/customers')
 export const listMechanics = () => call<Mechanic[]>('/mechanics')
 export const createCustomer = (c: { name: string; phone: string; email: string }) => post<Customer>('/customers', c)
+export const deleteCustomer = (id: string) => call<unknown>(`/customers/${id}`, { method: 'DELETE' })
 export const createBike = (b: Omit<Bike, 'id'>) => post<Bike>('/bikes', b)
 export const createRepair = (r: { bikeId: string; description: string; mechanicId?: string }) => post<Repair>('/repairs', r)
 
