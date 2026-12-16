@@ -104,6 +104,10 @@ test('AC1/AC6: every existing page is Dutch after the switch, with no English te
       english: ['Check in a bike', 'Mechanic', 'Waiting for parts', 'In repair', 'Move to', 'Received', 'Diagnosed', 'Unassigned', 'Ready'],
     },
     {
+      url: '/my-day', heading: 'Mijn dag', dutch: ['Monteur'],
+      english: ['My day', 'Mechanic', 'repairs', 'Nothing to do today'],
+    },
+    {
       url: '/workshop/check-in', heading: 'Fiets inchecken', dutch: ['Klant zoeken', 'Nieuwe klant', 'Omschrijving', 'Inchecken'],
       english: ['Find customer', 'New customer', 'Description', 'Mechanic (optional)', 'Unassigned', 'Check in'],
     },

@@ -20,7 +20,7 @@ import { LOCALES, locale, setLocale, t } from '../i18n'
 
 <style scoped>
 .lang-switch { display: flex; gap: 0.25rem; }
-.lang-switch button { font: inherit; padding: 0.15rem 0.5rem; border: 1px solid #fff; border-radius: 4px; background: transparent; color: #fff; cursor: pointer; }
+.lang-switch button { font: inherit; padding: 0.15rem 0.5rem; min-width: 44px; min-height: 44px; border: 1px solid #fff; border-radius: 4px; background: transparent; color: #fff; cursor: pointer; }
 .lang-switch button[aria-pressed='true'] { background: #fff; color: #1b2a41; font-weight: bold; }
 .lang-switch button:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 </style>

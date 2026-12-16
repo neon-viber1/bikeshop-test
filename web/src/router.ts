@@ -5,11 +5,13 @@ import WorkshopView from './views/WorkshopView.vue'
 import CheckInView from './views/CheckInView.vue'
 import PartsView from './views/PartsView.vue'
 import RepairView from './views/RepairView.vue'
+import MyDayView from './views/MyDayView.vue'
 import QuoteView from './views/QuoteView.vue'
 
 export const routes = [
   { path: '/', component: HomeView },
   { path: '/customers', component: CustomersView },
+  { path: '/my-day', name: 'my-day', component: MyDayView },
   { path: '/workshop', component: WorkshopView },
   { path: '/workshop/check-in', component: CheckInView },
   { path: '/parts', component: PartsView },

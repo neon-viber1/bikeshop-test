@@ -64,7 +64,7 @@ test('unassigned repair and empty history', async ({ page, request }) => {
 test('status change updates page without reload and survives reload', async ({ page, request }) => {
   const { repair } = await makeRepair(request)
   await page.goto(`/repairs/${repair.id}`)
-  expect(await actionNames(page)).toEqual(['Mark as Diagnosed', 'Cancel repair'])
+  await expect.poll(() => actionNames(page)).toEqual(['Mark as Diagnosed', 'Cancel repair'])
   const marker = await page.evaluate(() => ((window as any).__noReload = 1))
   await page.getByRole('button', { name: 'Mark as Diagnosed' }).click()
   await expect(page.getByTestId('status')).toContainText('Diagnosed')
