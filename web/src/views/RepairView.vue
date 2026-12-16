@@ -2,8 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
-  ApiError, getBike, getRepair, listMechanics, patchStatus,
-  type BikeWithCustomer, type Mechanic, type RepairWithHistory,
+  ApiError, addRepairPart, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
+  setLabour, setRepairPartQty,
+  type BikeWithCustomer, type Mechanic, type Part, type RepairWithHistory,
 } from '../api'
 import { actionLabel, nextStatuses, statusLabel } from '../repairStatus'
 
@@ -11,6 +12,11 @@ const route = useRoute()
 const repair = ref<RepairWithHistory | null>(null)
 const bike = ref<BikeWithCustomer | null>(null)
 const mechanics = ref<Mechanic[]>([])
+const parts = ref<Part[]>([])
+const partId = ref('')
+const newQty = ref(1)
+const partsError = ref('')
+const partsListError = ref('')
 const loading = ref(true)
 const notFound = ref(false)
 const loadError = ref('')
@@ -23,7 +29,22 @@ const mechanicName = computed(
   () => mechanics.value.find((m) => m.id === repair.value?.mechanicId)?.name ?? 'Unassigned',
 )
 const actions = computed(() => (repair.value ? nextStatuses(repair.value.status) : []))
+const locked = computed(() => repair.value?.status === 'collected' || repair.value?.status === 'cancelled')
+const labourOptions = Array.from({ length: 33 }, (_, i) => i * 15)
+const euro = (cents: number) => '€' + (cents / 100).toFixed(2)
 const fmt = (iso: string) => new Date(iso).toLocaleString()
+
+// The part list only feeds the add-part form, so a failure must not take the whole page down.
+async function fetchParts() {
+  try {
+    const p = await listParts()
+    partsListError.value = ''
+    return p
+  } catch (e) {
+    partsListError.value = e instanceof Error ? e.message : 'Could not load the parts list'
+    return null
+  }
+}
 
 async function load() {
   const my = ++seq
@@ -31,15 +52,19 @@ async function load() {
   notFound.value = false
   loadError.value = ''
   actionError.value = ''
+  partsError.value = ''
+  partsListError.value = ''
   repair.value = null
   bike.value = null
   try {
     const r = await getRepair(id.value)
-    const [b, m] = await Promise.all([getBike(r.bikeId), listMechanics()])
+    const [b, m, p] = await Promise.all([getBike(r.bikeId), listMechanics(), fetchParts()])
     if (my !== seq) return
     repair.value = r
     bike.value = b
     mechanics.value = m
+    parts.value = p ?? []
+    partId.value = parts.value[0]?.id ?? ''
   } catch (e) {
     if (my !== seq) return
     if (e instanceof ApiError && e.status === 404) notFound.value = true
@@ -69,6 +94,34 @@ async function change(status: string) {
     busy.value = false
   }
 }
+
+// Runs one parts or labour change, then reloads the repair and the part list so stock and total are current.
+async function edit(fn: () => Promise<unknown>, failure: string) {
+  if (busy.value) return
+  busy.value = true
+  partsError.value = ''
+  try {
+    await fn()
+  } catch (e) {
+    partsError.value = e instanceof Error ? e.message : failure
+  }
+  try {
+    const my = seq
+    const [r, p] = await Promise.all([getRepair(id.value), fetchParts()])
+    if (my === seq) { repair.value = r; if (p) parts.value = p }
+  } catch { /* keep current view */ }
+  busy.value = false
+}
+
+const addPart = () => {
+  if (!partId.value) return
+  return edit(() => addRepairPart(id.value, partId.value, newQty.value), 'Could not add the part')
+}
+const changeQty = (lineId: string, ev: Event) =>
+  edit(() => setRepairPartQty(id.value, lineId, Number((ev.target as HTMLInputElement).value)), 'Could not change the quantity')
+const removePart = (lineId: string) => edit(() => removeRepairPart(id.value, lineId), 'Could not remove the part')
+const changeLabour = (ev: Event) =>
+  edit(() => setLabour(id.value, Number((ev.target as HTMLSelectElement).value)), 'Could not change the labour')
 
 watch(id, load, { immediate: true })
 </script>
@@ -121,11 +174,63 @@ watch(id, load, { immediate: true })
     <h2>Next actions</h2>
     <p v-if="actionError" role="alert" class="error">{{ actionError }}</p>
     <p v-if="!actions.length">No further actions</p>
-    <div v-else class="actions">
+    <div v-else class="actions" data-testid="actions">
       <button v-for="s in actions" :key="s" type="button" :disabled="busy" @click="change(s)">
         {{ actionLabel(s) }}
       </button>
     </div>
+
+    <h2>Parts and labour</h2>
+    <p v-if="locked" data-testid="locked-note">This repair is {{ statusLabel(repair.status).toLowerCase() }}; parts and labour can no longer be changed.</p>
+    <p v-if="partsError" role="alert" class="error" data-testid="parts-error">{{ partsError }}</p>
+    <p v-if="!repair.parts.length">No parts yet</p>
+    <table v-else data-testid="parts-table" aria-label="Parts">
+      <thead>
+        <tr><th>Part</th><th>SKU</th><th>Unit price</th><th>Quantity</th><th>Total</th><th v-if="!locked"><span class="sr-only">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="l in repair.parts" :key="l.id" data-testid="part-row">
+          <td>{{ l.name }}</td>
+          <td>{{ l.sku }}</td>
+          <td>{{ euro(l.unitPriceCents) }}</td>
+          <td v-if="locked">{{ l.quantity }}</td>
+          <td v-else>
+            <input type="number" min="1" step="1" :value="l.quantity" :disabled="busy" data-testid="part-qty-input"
+              :aria-label="`Quantity of ${l.name}`" @change="changeQty(l.id, $event)" />
+          </td>
+          <td data-testid="line-total">{{ euro(l.lineTotalCents) }}</td>
+          <td v-if="!locked">
+            <button type="button" :disabled="busy" :aria-label="`Remove ${l.name}`" @click="removePart(l.id)">Remove</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p v-if="partsListError && !locked" role="alert" class="error" data-testid="parts-list-error">Could not load the parts list: {{ partsListError }}</p>
+    <form v-if="!locked" class="add-part" @submit.prevent="addPart">
+      <label>Part
+        <select v-model="partId" data-testid="part-select" :disabled="busy">
+          <option v-for="p in parts" :key="p.id" :value="p.id">{{ p.name }} ({{ p.sku }}, {{ p.stock }} in stock)</option>
+        </select>
+      </label>
+      <label>Quantity
+        <input v-model.number="newQty" type="number" min="1" step="1" :disabled="busy" data-testid="new-part-qty" />
+      </label>
+      <button type="submit" :disabled="busy || !partId" data-testid="add-part">Add part</button>
+    </form>
+
+    <p>
+      <label v-if="!locked">Labour
+        <select :value="repair.labour.minutes" :disabled="busy" data-testid="labour-minutes" @change="changeLabour">
+          <option v-for="m in labourOptions" :key="m" :value="m">{{ m }} min</option>
+        </select>
+        at {{ euro(repair.labour.rateCents) }} per hour
+      </label>
+      <span v-else data-testid="labour-readonly">Labour: {{ repair.labour.minutes }} min at {{ euro(repair.labour.rateCents) }} per hour</span>
+      = <span data-testid="labour-total">{{ euro(repair.labour.totalCents) }}</span>
+    </p>
+    <p><strong>Total: <span data-testid="running-total">{{ euro(repair.totals.totalCents) }}</span></strong>
+      (parts {{ euro(repair.totals.partsCents) }} + labour {{ euro(repair.totals.labourCents) }})</p>
   </article>
 </template>
 
@@ -136,4 +241,8 @@ dt { font-weight: 600; }
 dd { margin: 0; }
 .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .error { color: #a00; }
+table { border-collapse: collapse; margin-bottom: 1rem; }
+th, td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; }
+.add-part { display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap; margin-bottom: 1rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

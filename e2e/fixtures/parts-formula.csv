@@ -1,0 +1,5 @@
+sku,name,price,stock,minimum
+E2E-IMP-F1,=1+1,1.00,1,0
+E2E-IMP-F2,+SUM(A1),1.00,1,0
+E2E-IMP-F3,-2+3,1.00,1,0
+E2E-IMP-F4,@cmd,1.00,1,0

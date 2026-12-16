@@ -56,7 +56,31 @@ export interface Repair {
   updatedAt: string
 }
 export interface StatusChange { from: string; to: string; at: string }
-export interface RepairWithHistory extends Repair { history: StatusChange[] }
+export interface RepairPart {
+  id: string
+  partId: string
+  sku: string
+  name: string
+  unitPriceCents: number
+  quantity: number
+  lineTotalCents: number
+}
+export interface Labour { minutes: number; rateCents: number; totalCents: number }
+export interface Totals { partsCents: number; labourCents: number; totalCents: number }
+export interface RepairWithHistory extends Repair {
+  history: StatusChange[]
+  parts: RepairPart[]
+  labour: Labour
+  totals: Totals
+}
+export interface Part {
+  id: string
+  sku: string
+  name: string
+  priceCents: number
+  stock: number
+  minimumStock: number
+}
 export interface BikeWithCustomer {
   id: string
   brand: string
@@ -91,3 +115,20 @@ export const patchStatus = (id: string, status: string) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
   })
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+})
+const repairUrl = (id: string) => `/api/repairs/${encodeURIComponent(id)}`
+
+export const listParts = () => request<Part[]>('/api/parts')
+export const addRepairPart = (id: string, partId: string, quantity: number) =>
+  request<RepairWithHistory>(`${repairUrl(id)}/parts`, json('POST', { partId, quantity }))
+export const setRepairPartQty = (id: string, lineId: string, quantity: number) =>
+  request<RepairWithHistory>(`${repairUrl(id)}/parts/${encodeURIComponent(lineId)}`, json('PATCH', { quantity }))
+export const removeRepairPart = (id: string, lineId: string) =>
+  request<RepairWithHistory>(`${repairUrl(id)}/parts/${encodeURIComponent(lineId)}`, json('DELETE'))
+export const setLabour = (id: string, minutes: number) =>
+  request<RepairWithHistory>(`${repairUrl(id)}/labour`, json('PUT', { minutes }))

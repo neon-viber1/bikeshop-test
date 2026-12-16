@@ -1,0 +1,5 @@
+sku,name,price,stock,minimum
+E2E-IMP-5,New part,5.00,2,1
+E2E-IMP-1,Test bell,12.50,10,2
+E2E-IMP-2,Test horn,7.25,4,1
+E2E-IMP-6,Bad part,abc,1,1
