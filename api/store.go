@@ -10,8 +10,23 @@ import (
 	"time"
 )
 
-// Part is a placeholder filled in by a later story.
-type Part struct{ ID string }
+// Part is a stocked item. Money is stored as whole cents.
+type Part struct {
+	ID           string `json:"id"`
+	SKU          string `json:"sku"`
+	Name         string `json:"name"`
+	PriceCents   int64  `json:"priceCents"`
+	Stock        int    `json:"stock"`
+	MinimumStock int    `json:"minimumStock"`
+}
+
+// StockChange is one entry of a part's stock history.
+type StockChange struct {
+	Delta      int       `json:"delta"`
+	Reason     string    `json:"reason"`
+	At         time.Time `json:"at"`
+	StockAfter int       `json:"stockAfter"`
+}
 
 // Repair is a repair order for a bike.
 type Repair struct {
@@ -68,6 +83,37 @@ type StatusChange struct {
 type RepairWithHistory struct {
 	Repair
 	History []StatusChange `json:"history"`
+	Parts   []RepairPart   `json:"parts"`
+	Labour  Labour         `json:"labour"`
+	Totals  Totals         `json:"totals"`
+	// Quote is the repair's latest quote, or null.
+	Quote *QuoteInfo `json:"quote"`
+}
+
+// RepairPart is a part line on a repair. The unit price is the part's price
+// when the line was first added.
+type RepairPart struct {
+	ID             string `json:"id"`
+	PartID         string `json:"partId"`
+	SKU            string `json:"sku"`
+	Name           string `json:"name"`
+	UnitPriceCents int64  `json:"unitPriceCents"`
+	Quantity       int    `json:"quantity"`
+	LineTotalCents int64  `json:"lineTotalCents"`
+}
+
+// Labour is the booked workshop time of a repair.
+type Labour struct {
+	Minutes    int   `json:"minutes"`
+	RateCents  int64 `json:"rateCents"`
+	TotalCents int64 `json:"totalCents"`
+}
+
+// Totals is the running total of a repair in whole cents.
+type Totals struct {
+	PartsCents  int64 `json:"partsCents"`
+	LabourCents int64 `json:"labourCents"`
+	TotalCents  int64 `json:"totalCents"`
 }
 
 // RepairQuery describes a repair listing request.
@@ -185,30 +231,45 @@ var (
 
 // Store is the in-memory data store. All access goes through mu.
 type Store struct {
-	mu        sync.RWMutex
-	customers map[string]Customer
-	bikes     map[string]Bike
-	frames    map[string]string // normalised frame number -> bike id
-	nextCust  int
-	nextBike  int
-	repairs   map[string]Repair
-	histories map[string][]StatusChange
-	mechanics map[string]Mechanic
-	nextRepr  int
-	parts     []Part
-	now       func() time.Time
+	mu          sync.RWMutex
+	customers   map[string]Customer
+	bikes       map[string]Bike
+	frames      map[string]string // normalised frame number -> bike id
+	nextCust    int
+	nextBike    int
+	repairs     map[string]Repair
+	histories   map[string][]StatusChange
+	mechanics   map[string]Mechanic
+	nextRepr    int
+	parts       []Part
+	partSeq     int
+	lines       map[string][]RepairPart
+	labour      map[string]int
+	lineSeq     int
+	history     map[string][]StockChange
+	quotes      map[string]*Quote
+	quoteCodes  map[string]string // secret code -> quote id
+	latestQuote map[string]string // repair id -> quote id
+	quoteSeq    int
+	now         func() time.Time
 }
 
 func NewStore() *Store {
 	return &Store{
-		customers: map[string]Customer{},
-		bikes:     map[string]Bike{},
-		frames:    map[string]string{},
-		repairs:   map[string]Repair{},
-		histories: map[string][]StatusChange{},
-		mechanics: map[string]Mechanic{},
-		parts:     []Part{},
-		now:       time.Now,
+		customers:   map[string]Customer{},
+		bikes:       map[string]Bike{},
+		frames:      map[string]string{},
+		repairs:     map[string]Repair{},
+		histories:   map[string][]StatusChange{},
+		mechanics:   map[string]Mechanic{},
+		parts:       []Part{},
+		lines:       map[string][]RepairPart{},
+		labour:      map[string]int{},
+		history:     map[string][]StockChange{},
+		quotes:      map[string]*Quote{},
+		quoteCodes:  map[string]string{},
+		latestQuote: map[string]string{},
+		now:         time.Now,
 	}
 }
 
@@ -462,14 +523,23 @@ func (s *Store) UpdateRepairStatus(id, to, ifMatch string) (Repair, error) {
 	if !ok {
 		return Repair{}, ErrNotFound
 	}
+	if err := s.checkIfMatchLocked(id, r, ifMatch); err != nil {
+		return r, err
+	}
+	return s.transitionLocked(id, r, to)
+}
+
+// checkIfMatchLocked returns ErrPreconditionRequired when ifMatch is empty and a
+// StaleError carrying the current repair when it does not match. The caller holds s.mu.
+func (s *Store) checkIfMatchLocked(id string, r Repair, ifMatch string) error {
 	if strings.TrimSpace(ifMatch) == "" {
-		return r, ErrPreconditionRequired
+		return ErrPreconditionRequired
 	}
 	if !ifMatchHeader(ifMatch, r.Version) {
 		h := append([]StatusChange{}, s.histories[id]...)
-		return r, &StaleError{Current: RepairWithHistory{Repair: r, History: h}}
+		return &StaleError{Current: s.withLines(RepairWithHistory{Repair: r, History: h})}
 	}
-	return s.transitionLocked(id, r, to)
+	return nil
 }
 
 // transitionLocked applies a status transition; the caller holds s.mu.
@@ -478,7 +548,21 @@ func (s *Store) transitionLocked(id string, r Repair, to string) (Repair, error)
 	if !contains(allowed, to) {
 		return r, &TransitionError{From: r.Status, To: to, Allowed: allowed}
 	}
+	if to == StatusInRepair {
+		// checked here only: a repair already in_repair stays there when its total rises later
+		if total := s.repairTotalInclVAT(id); total > approvalThresholdCents && !s.approvedLocked(id) {
+			return r, &ApprovalRequiredError{TotalInclVAT: total}
+		}
+	}
 	at := s.now()
+	if to == StatusCancelled {
+		// a cancelled repair cannot change status again, so this runs once
+		for _, l := range s.lines[id] {
+			if _, err := s.adjustStockLocked(l.PartID, l.Quantity, r.Number); err != nil && !errors.Is(err, ErrPartNotFound) {
+				return Repair{}, err
+			}
+		}
+	}
 	s.histories[id] = append(s.histories[id], StatusChange{From: r.Status, To: to, At: at})
 	r.Status = to
 	r.UpdatedAt = at
@@ -495,7 +579,7 @@ func (s *Store) GetRepair(id string) (RepairWithHistory, error) {
 		return RepairWithHistory{}, ErrNotFound
 	}
 	h := append([]StatusChange{}, s.histories[id]...)
-	return RepairWithHistory{Repair: r, History: h}, nil
+	return s.withLines(RepairWithHistory{Repair: r, History: h}), nil
 }
 
 // ListRepairs filters repairs and returns them newest first.
