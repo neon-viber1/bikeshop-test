@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import GlobalSearch from './components/GlobalSearch.vue'
 import { lowStockCount, refreshLowCount } from './partsStore'
 
 const route = useRoute()
@@ -16,6 +17,7 @@ onMounted(refreshLowCount)
       Parts
       <span v-if="lowStockCount > 0" class="badge" data-testid="low-stock-badge">{{ lowStockCount }}<span class="sr-only"> parts low on stock</span></span>
     </RouterLink>
+    <GlobalSearch />
   </nav>
   <main>
     <RouterView />
@@ -24,7 +26,7 @@ onMounted(refreshLowCount)
 
 <style>
 body { margin: 0; font-family: system-ui, sans-serif; }
-.navbar { display: flex; gap: 1rem; padding: 0.75rem 1.5rem; background: #1b2a41; }
+.navbar { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1.5rem; background: #1b2a41; }
 .navbar a { color: #fff; text-decoration: none; }
 .navbar a.router-link-exact-active { text-decoration: underline; }
 .navbar .brand { font-weight: bold; margin-right: auto; }

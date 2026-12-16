@@ -4,6 +4,7 @@ export const SORTS = ['brand', 'customer', '-brand', '-customer']
 
 export interface ListState {
   q: string
+  customerId: string
   type: string
   sort: string
   page: number
@@ -23,6 +24,7 @@ export function parseQuery(query: RawQuery): ListState {
   const page = /^\d+$/.test(pageRaw) ? parseInt(pageRaw, 10) : 1
   return {
     q: first(query.q),
+    customerId: first(query.customerId),
     type: (BIKE_TYPES as readonly string[]).includes(type) ? type : '',
     sort: SORTS.includes(sort) ? sort : '',
     page: page >= 1 ? page : 1,
@@ -32,6 +34,7 @@ export function parseQuery(query: RawQuery): ListState {
 export function toQuery(s: ListState): Record<string, string> {
   const out: Record<string, string> = {}
   if (s.q) out.q = s.q
+  if (s.customerId) out.customerId = s.customerId
   if (s.type) out.type = s.type
   if (s.sort) out.sort = s.sort
   if (s.page > 1) out.page = String(s.page)

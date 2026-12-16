@@ -41,6 +41,7 @@ func newRouter(store *Store) *http.ServeMux {
 	mux.HandleFunc("GET /api/repairs/{id}", a.getRepair)
 	mux.HandleFunc("PATCH /api/repairs/{id}/status", a.updateRepairStatus)
 	mux.HandleFunc("GET /api/mechanics", a.listMechanics)
+	mux.HandleFunc("GET /api/search", a.search)
 	registerRepairPartRoutes(mux, a)
 	registerQuoteRoutes(mux, a)
 	return mux
@@ -260,7 +261,7 @@ func intParam(w http.ResponseWriter, v, name string, def, min, max int) (int, bo
 
 func (a *apiServer) listBikes(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query()
-	q := BikeQuery{Q: p.Get("q"), Type: p.Get("type"), Sort: p.Get("sort")}
+	q := BikeQuery{Q: p.Get("q"), CustomerID: p.Get("customerId"), Type: p.Get("type"), Sort: p.Get("sort")}
 	if q.Type != "" && !contains(bikeTypes, q.Type) {
 		writeError(w, http.StatusBadRequest, "type", "type must be one of "+strings.Join(bikeTypes, ", "))
 		return

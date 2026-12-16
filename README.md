@@ -34,7 +34,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `POST /api/customers` – body `{name, phone, email?}`; 201, or 400 naming the invalid field
 - `GET /api/customers`, `GET|PUT|DELETE /api/customers/:id` – DELETE returns 409 while the customer still has bikes
 - `POST /api/bikes` – body `{customerId, brand, model, frameNumber, type}`; `type` is one of `city`, `road`, `mountain`, `cargo`, `electric`; 404 for an unknown `customerId`, 409 for a frame number already in use
-- `GET /api/bikes?q=&type=&page=&pageSize=&sort=` – returns `{items, total, page, pageSize}`; `q` is a case-insensitive substring match on brand, model, frame number or customer name; `sort` is one of `brand`, `customer`, `-brand`, `-customer`; `pageSize` defaults to 20 (1 to 100, larger values are rejected with 400)
+- `GET /api/bikes?q=&customerId=&type=&page=&pageSize=&sort=` – returns `{items, total, page, pageSize}`; `customerId` limits the list to one customer's bikes; `q` is a case-insensitive substring match on brand, model, frame number or customer name; `sort` is one of `brand`, `customer`, `-brand`, `-customer`; `pageSize` defaults to 20 (1 to 100, larger values are rejected with 400)
 - `GET /api/bikes/:id` (customer embedded), `PUT /api/bikes/:id`, `DELETE /api/bikes/:id`
 
 - `POST /api/repairs` – body `{bikeId, description, mechanicId?}`; 201 with a repair `{id, number, bikeId, description, status, mechanicId, createdAt, updatedAt}` in status `received` (`number` like `R-0001`); 404 for an unknown `bikeId` or `mechanicId`
@@ -42,6 +42,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes. The response has an `ETag` header that changes with every change to the repair (`POST /api/repairs` and a successful PATCH return it too)
 - `PATCH /api/repairs/:id/status` – body `{status}` (moving to `in_repair` may need an approved quote, see Quotes). Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses. Every change needs an `If-Match` header with the ETag from the last read (a list of tags or `*` is also accepted; weak tags never match). Without it the API returns 428 `{error, field: "If-Match"}`; with an outdated value it returns 412 with the current repair and its history as body and its current `ETag` header. A refused request (428, 412, 409, 404, 400) changes nothing, including the history. The same `If-Match` rule applies to `POST /api/repairs/:id/parts`, `PATCH|DELETE /api/repairs/:id/parts/:lineId` and `PUT /api/repairs/:id/labour` (their responses carry the new `ETag`); making or deciding a quote also changes the ETag but needs no `If-Match`. The web app and the e2e specs send the ETag of the last read The order of checks is 404, 400, 428, 412, 409
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
+- `GET /api/search?q=&limit=` – returns `{customers, bikes, repairs, customersTotal, bikesTotal, repairsTotal}`. `q` is a case-insensitive substring match on customer name, phone or email, bike brand, model, frame number or owner, and repair number, problem, status or bike/owner (a query with at least 3 digits also matches phones ignoring spaces, `+`, `-` and brackets). Each group holds at most `limit` entries (default 8, 1 to 20, otherwise 400 with `field: "limit"`); repairs are newest first and include their `bike` and `customer`. A blank `q` returns empty groups
 
 The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
 
@@ -120,6 +121,10 @@ links and the browser's Back/Forward buttons show the same list.
 `/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history, only the next statuses the API allows (buttons), and the parts and labour with a running total in euros. Each card on the Workshop board links to its repair page.
 
 When a change is refused because someone else changed the repair first (412), the page shows an alert "This repair was changed by someone else. Your change was not saved." with what changed (status, parts, labour, total in euros), shows the current repair, and keeps the values you typed (part and quantity, line quantity, labour minutes); a Save button next to a kept value saves it again. Other refusals (409) keep their own message.
+
+## Global search
+
+The header of every page has a "Search everything" box. Type at least 2 characters to find repairs, bikes and customers (by name, phone, email, brand, model, frame number, repair number or problem text). Press `/` anywhere to focus it, use ArrowUp/ArrowDown to pick a result, Enter to open it and Escape to clear it. A repair opens `/repairs/:id`; a bike or customer opens `/customers` filtered by its frame number or name.
 
 ## Build
 

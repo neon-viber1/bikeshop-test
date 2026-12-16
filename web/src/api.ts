@@ -23,6 +23,7 @@ export interface BikePage {
 }
 export interface BikeParams {
   q: string
+  customerId?: string
   type: string
   sort: string
   page: number
@@ -31,6 +32,7 @@ export interface BikeParams {
 export async function fetchBikes(p: BikeParams, signal?: AbortSignal): Promise<BikePage> {
   const qs = new URLSearchParams()
   if (p.q) qs.set('q', p.q)
+  if (p.customerId) qs.set('customerId', p.customerId)
   if (p.type) qs.set('type', p.type)
   if (p.sort) qs.set('sort', p.sort)
   qs.set('page', String(p.page))
@@ -168,6 +170,22 @@ export const patchStatus = (id: string, status: string) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
   })
+
+export interface RepairHit extends Repair { bike: Omit<Bike, 'customerId'> & { customerId?: string }; customer: Customer }
+export interface SearchResult {
+  customers: Customer[]
+  bikes: BikeWithCustomer[]
+  repairs: RepairHit[]
+  customersTotal: number
+  bikesTotal: number
+  repairsTotal: number
+}
+
+export async function search(q: string, signal?: AbortSignal): Promise<SearchResult> {
+  const res = await fetch('/api/search?' + new URLSearchParams({ q }).toString(), { signal })
+  if (!res.ok) throw new Error('Request failed: ' + res.status)
+  return res.json()
+}
 
 const json = (method: string, body?: unknown): RequestInit => ({
   method,

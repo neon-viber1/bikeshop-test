@@ -22,6 +22,13 @@ describe('App', () => {
     expect(byText['Parts']).toBe('/parts')
   })
 
+  it('shows the global search box on every page', async () => {
+    for (const path of ['/', '/customers', '/workshop', '/parts', '/repairs/r1']) {
+      const w = await mountAt(path)
+      expect(w.find('nav input[aria-label="Search everything"]').exists()).toBe(true)
+    }
+  })
+
   it('renders the Parts page at /parts', async () => {
     const w = await mountAt('/parts')
     expect(w.get('h1').text()).toBe('Parts')
