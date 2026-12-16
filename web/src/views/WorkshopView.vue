@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { COLUMNS, canMove, labelOf, type Status } from '../workshop/flow'
+import { COLUMNS, canMove, isBoardStatus, labelOf, type Status } from '../workshop/flow'
 import {
   getBike, getBikes, getCustomers, getMechanics, getRepairs, patchStatus, MoveError,
   type Bike, type Mechanic, type Repair,
@@ -111,13 +111,20 @@ async function moveRepair(id: string, to: Status, refocus = false) {
     const r = repairs.value.find((x) => x.id === id)
     // a refused stale move (412) carries the current repair: show where it really is
     const cur = e instanceof MoveError ? e.current : undefined
-    if (r) {
-      r.status = cur?.status ?? from
-      if (cur) { r.mechanicId = cur.mechanicId; r.updatedAt = cur.updatedAt }
-    }
     const reason = e instanceof Error ? e.message : 'unknown error'
     alertMessage.value = `${current.number} could not be moved to ${labelOf(to)}: ${reason}`
-    announcement.value = `${current.number} stayed in ${labelOf(r?.status ?? from)}. ${alertMessage.value}`
+    if (cur && !isBoardStatus(cur.status)) {
+      // the repair left the board (collected or cancelled elsewhere): remove the card and say so
+      repairs.value = repairs.value.filter((x) => x.id !== id)
+      alertMessage.value += ` ${current.number} is now ${labelOf(cur.status).toLowerCase()} and is no longer on the board.`
+      announcement.value = alertMessage.value
+    } else {
+      if (r) {
+        r.status = (cur?.status as Status | undefined) ?? from
+        if (cur) { r.mechanicId = cur.mechanicId; r.updatedAt = cur.updatedAt }
+      }
+      announcement.value = `${current.number} stayed in ${labelOf(r?.status ?? from)}. ${alertMessage.value}`
+    }
     if (refocus) focusCard(id)
   } finally {
     pending.value.delete(id)

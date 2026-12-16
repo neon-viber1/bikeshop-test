@@ -56,6 +56,16 @@ describe('WorkshopView', () => {
     etagOf = (id: string) => `${id}-v1`
   })
 
+  it.each(['cancelled', 'collected'])('removes the card and says where it went when the repair is now %s (412)', async (status) => {
+    patch = () => json({ ...repairs[0], status }, 412)
+    const w = await mountBoard()
+    await w.get('[data-testid="card-R-0001"] button:not([disabled])').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="card-R-0001"]').exists()).toBe(false)
+    expect(w.get('[role="alert"]').text()).toContain(`is now ${status} and is no longer on the board`)
+    expect(w.get('[role="status"]').text()).toContain(`is now ${status}`)
+  })
+
   it('moves a card back to where it really is when the repair changed elsewhere (412)', async () => {
     patch = () => json({ ...repairs[0], status: 'in_repair' }, 412)
     const w = await mountBoard()

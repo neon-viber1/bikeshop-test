@@ -55,7 +55,7 @@ export const getBike = (id: string) => getJSON<Bike>(`/api/bikes/${id}`)
 export const CONFLICT_MESSAGE = 'This repair was changed by someone else. Your change was not saved.'
 
 export class MoveError extends Error {
-  constructor(message: string, public current?: Repair) { super(message) }
+  constructor(message: string, public current?: Omit<Repair, 'status'> & { status: string }) { super(message) }
 }
 
 export async function patchStatus(id: string, status: Status): Promise<Repair> {

@@ -199,6 +199,20 @@ test('AC5: a card that went stale is refused (412), moves back to where the repa
   await shot(page, '06b-stale-412.png')
 })
 
+test('AC5: a stale card whose repair was cancelled elsewhere is removed and the board says where it went', async ({ page, request }) => {
+  const r = await createRepair(request)
+  await openBoard(page)
+  const etag = (await request.get(`/api/repairs/${r.id}`)).headers()['etag']
+  const other = await request.patch(`/api/repairs/${r.id}/status`, { data: { status: 'cancelled' }, headers: { 'If-Match': etag } })
+  expect(other.ok()).toBeTruthy()
+  await page.getByRole('button', { name: `Move ${r.number} to Diagnosed` }).click()
+  await expect(page.getByRole('alert')).toContainText('changed by someone else')
+  await expect(page.getByRole('alert')).toContainText(`${r.number} is now cancelled and is no longer on the board`)
+  await expect(page.getByRole('status')).toContainText('is now cancelled')
+  await expect(card(page, r)).toHaveCount(0)
+  await shot(page, '06c-stale-cancelled.png')
+})
+
 test('AC6: mechanic filter narrows cards and counts', async ({ page, request }) => {
   const mine = await createRepair(request, { mechanicId: 'mech-3', bikeId: 'b4' })
   const none = await createRepair(request, { bikeId: 'b5' })

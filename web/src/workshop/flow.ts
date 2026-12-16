@@ -21,6 +21,12 @@ export function canMove(from: Status, to: Status): boolean {
   return NEXT[from].includes(to)
 }
 
-export function labelOf(status: Status): string {
-  return COLUMNS.find((c) => c.status === status)!.label
+export const isBoardStatus = (status: string): status is Status => COLUMNS.some((c) => c.status === status)
+
+// Label of a status; statuses without a column (collected, cancelled) get a readable fallback.
+export function labelOf(status: string): string {
+  const label = COLUMNS.find((c) => c.status === status)?.label
+  if (label) return label
+  const text = status.replace(/_/g, ' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }

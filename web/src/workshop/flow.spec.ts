@@ -19,3 +19,13 @@ describe('canMove', () => {
     }
   }
 })
+
+describe('labelOf', () => {
+  it('labels columns and tolerates statuses without a column', async () => {
+    const { labelOf } = await import('./flow')
+    expect(labelOf('in_repair')).toBe('In repair')
+    expect(labelOf('cancelled')).toBe('Cancelled')
+    expect(labelOf('waiting_for_parts')).toBe('Waiting for parts')
+    expect(labelOf('something_else')).toBe('Something else')
+  })
+})
