@@ -125,7 +125,11 @@ func seedRepairs(s *Store) {
 			panic(err)
 		}
 		for _, to := range paths[p.status] {
-			if _, err := s.UpdateRepairStatus(r.ID, to); err != nil {
+			s.mu.Lock()
+			cur := s.repairs[r.ID]
+			_, err := s.transitionLocked(r.ID, cur, to)
+			s.mu.Unlock()
+			if err != nil {
 				panic(err)
 			}
 		}

@@ -146,7 +146,9 @@ func (s *Store) approvedLocked(repairID string) bool {
 func (s *Store) CreateQuote(repairID string) (QuoteInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.editableRepair(repairID)
+	// A quote does not edit the repair data, so it needs no If-Match ("*" matches any
+	// version), but it shows in GET /api/repairs/:id, so it bumps the version.
+	r, err := s.editableRepair(repairID, "*")
 	if errors.Is(err, ErrRepairLocked) {
 		return QuoteInfo{}, ErrQuoteClosed
 	}
@@ -172,6 +174,7 @@ func (s *Store) CreateQuote(repairID string) (QuoteInfo, error) {
 	s.quotes[q.ID] = q
 	s.quoteCodes[q.Code] = q.ID
 	s.latestQuote[repairID] = q.ID
+	s.bumpVersionLocked(repairID)
 	return s.quoteInfo(q), nil
 }
 
@@ -240,5 +243,6 @@ func (s *Store) DecideQuote(code, decision, remark string) (PublicQuote, error) 
 	q.Remark = remark
 	at := s.now()
 	q.DecidedAt = &at
+	s.bumpVersionLocked(q.RepairID)
 	return s.publicQuote(q), nil
 }

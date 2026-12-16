@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect } from './repair-request'
+import type { APIRequestContext, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 

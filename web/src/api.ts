@@ -130,16 +130,30 @@ export interface BikeWithCustomer {
 }
 export interface Mechanic { id: string; name: string }
 
+export const CONFLICT_MESSAGE = 'This repair was changed by someone else. Your change was not saved.'
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public allowed?: string[]) {
+  constructor(public status: number, message: string, public allowed?: string[], public current?: RepairWithHistory) {
     super(message)
   }
 }
 
+// ETag of each repair from its latest response; changes of a repair send it as If-Match.
+const repairETags = new Map<string, string>()
+const repairIdOf = (url: string) => /^\/api\/repairs\/([^/?]+)(?:\/(?:status|parts|labour)(?:\/|$|\?)|$)/.exec(url)?.[1]
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const rid = repairIdOf(url)
+  if (rid && init?.method && init.method !== 'GET') {
+    const etag = repairETags.get(rid)
+    if (etag) init = { ...init, headers: { ...init.headers, 'If-Match': etag } }
+  }
   const res = await fetch(url, init)
+  const tag = res.headers?.get?.('ETag')
+  if (rid && tag) repairETags.set(rid, tag)
   let body: any = null
   try { body = await res.json() } catch { /* no body */ }
+  if (res.status === 412) throw new ApiError(412, CONFLICT_MESSAGE, undefined, body ?? undefined)
   if (!res.ok) throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`, body?.allowed)
   return body as T
 }

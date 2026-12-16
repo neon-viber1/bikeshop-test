@@ -10,9 +10,26 @@ import (
 	"testing"
 )
 
+// withIfMatch sets If-Match to the repair's current ETag on parts and labour changes,
+// so tests that are not about the precondition keep their meaning. The precondition
+// itself is tested with explicit headers (see repairs_test.go).
+func withIfMatch(h http.Handler, req *http.Request) {
+	if req.Method == http.MethodGet || req.Header.Get("If-Match") != "" {
+		return
+	}
+	p := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+	if len(p) < 4 || p[0] != "api" || p[1] != "repairs" || (p[3] != "parts" && p[3] != "labour") {
+		return
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/repairs/"+p[2], nil))
+	req.Header.Set("If-Match", rec.Header().Get("ETag"))
+}
+
 func do(t *testing.T, h http.Handler, method, path, body string) (int, []byte) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	withIfMatch(h, req)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec.Code, rec.Body.Bytes()

@@ -38,6 +38,38 @@ type Repair struct {
 	MechanicID  string    `json:"mechanicId"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	// Version counts the changes made to the repair and backs its ETag. It is
+	// not part of the JSON shape. Every change to a repair must go through a
+	// Store method that checks the caller's If-Match against it and bumps it
+	// under the store lock.
+	Version int `json:"-"`
+}
+
+// repairETag returns the strong entity tag for a repair version.
+func repairETag(v int) string { return `"` + strconv.Itoa(v) + `"` }
+
+// ETag returns the entity tag of the current state of the repair.
+func (r Repair) ETag() string { return repairETag(r.Version) }
+
+// ErrPreconditionRequired is returned when a change comes without If-Match.
+var ErrPreconditionRequired = errors.New("If-Match header is required")
+
+// StaleError is returned when If-Match does not match the current repair.
+type StaleError struct{ Current RepairWithHistory }
+
+func (e *StaleError) Error() string { return "repair was changed by someone else" }
+
+// ifMatchHeader reports whether the If-Match header value matches the version.
+// Only strong comparison applies: weak tags never match; "*" matches any
+// existing repair.
+func ifMatchHeader(header string, version int) bool {
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		if part == "*" || part == repairETag(version) {
+			return true
+		}
+	}
+	return false
 }
 
 // StatusChange records one status change of a repair.
@@ -475,19 +507,43 @@ func (s *Store) CreateRepair(r Repair) (Repair, error) {
 	r.Status = StatusReceived
 	r.CreatedAt = s.now()
 	r.UpdatedAt = r.CreatedAt
+	r.Version = 1
 	s.repairs[r.ID] = r
 	s.histories[r.ID] = []StatusChange{}
 	return r, nil
 }
 
 // UpdateRepairStatus moves a repair along the allowed transitions and records the change.
-func (s *Store) UpdateRepairStatus(id, to string) (Repair, error) {
+// ifMatch is the If-Match header value and must be non-empty; the check and the
+// change happen under one lock, and a refused request changes nothing.
+func (s *Store) UpdateRepairStatus(id, to, ifMatch string) (Repair, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.repairs[id]
 	if !ok {
 		return Repair{}, ErrNotFound
 	}
+	if err := s.checkIfMatchLocked(id, r, ifMatch); err != nil {
+		return r, err
+	}
+	return s.transitionLocked(id, r, to)
+}
+
+// checkIfMatchLocked returns ErrPreconditionRequired when ifMatch is empty and a
+// StaleError carrying the current repair when it does not match. The caller holds s.mu.
+func (s *Store) checkIfMatchLocked(id string, r Repair, ifMatch string) error {
+	if strings.TrimSpace(ifMatch) == "" {
+		return ErrPreconditionRequired
+	}
+	if !ifMatchHeader(ifMatch, r.Version) {
+		h := append([]StatusChange{}, s.histories[id]...)
+		return &StaleError{Current: s.withLines(RepairWithHistory{Repair: r, History: h})}
+	}
+	return nil
+}
+
+// transitionLocked applies a status transition; the caller holds s.mu.
+func (s *Store) transitionLocked(id string, r Repair, to string) (Repair, error) {
 	allowed := allowedNext(r.Status)
 	if !contains(allowed, to) {
 		return r, &TransitionError{From: r.Status, To: to, Allowed: allowed}
@@ -510,6 +566,7 @@ func (s *Store) UpdateRepairStatus(id, to string) (Repair, error) {
 	s.histories[id] = append(s.histories[id], StatusChange{From: r.Status, To: to, At: at})
 	r.Status = to
 	r.UpdatedAt = at
+	r.Version++
 	s.repairs[id] = r
 	return r, nil
 }
