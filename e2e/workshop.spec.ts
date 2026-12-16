@@ -97,12 +97,12 @@ test('AC3: drag marks unavailable columns, refuses drops there and moves on allo
   await expect(column(page, 'ready')).not.toHaveAttribute('data-drop', /.+/)
 
   // real pointer drag to an unavailable column is refused
-  await c.dragTo(column(page, 'in_repair'))
+  await c.locator('.bike').dragTo(column(page, 'in_repair'), { targetPosition: { x: 20, y: 20 } })
   await expect(column(page, 'received').getByTestId(`card-${r.number}`)).toBeVisible()
   expect(patches).toBe(0)
 
   // real pointer drag to an allowed column moves the card
-  await c.dragTo(column(page, 'diagnosed'))
+  await c.locator('.bike').dragTo(column(page, 'diagnosed'), { targetPosition: { x: 20, y: 20 } })
   await expect(column(page, 'diagnosed').getByTestId(`card-${r.number}`)).toBeVisible()
   await expect.poll(() => patches).toBe(1)
   const saved = await (await request.get(`/api/repairs/${r.id}`)).json()
@@ -117,6 +117,8 @@ test('AC4: keyboard-only move is announced to screen readers', async ({ page, re
   await expect(live).toHaveAttribute('aria-live', 'polite')
   await card(page, r).focus()
   await expect(card(page, r)).toBeFocused()
+  await page.keyboard.press('Tab') // the repair number link
+  await expect(page.getByRole('link', { name: r.number, exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   const btn = page.getByRole('button', { name: `Move ${r.number} to Diagnosed` })
   await expect(btn).toBeFocused()
@@ -126,6 +128,7 @@ test('AC4: keyboard-only move is announced to screen readers', async ({ page, re
   await expect(live).toHaveText(`${r.number} moved to Diagnosed`)
   await expect(card(page, r)).toBeFocused()
   // continue with the keyboard: Diagnosed -> In repair
+  await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: `Move ${r.number} to In repair` })).toBeFocused()

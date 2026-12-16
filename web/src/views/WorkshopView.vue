@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { COLUMNS, canMove, labelOf, type Status } from '../workshop/flow'
 import {
   getBike, getBikes, getCustomers, getMechanics, getRepairs, patchStatus,
@@ -170,7 +171,7 @@ async function moveRepair(id: string, to: Status, refocus = false) {
             @dragstart="onDragStart($event, r)"
             @dragend="onDragEnd"
           >
-            <strong class="number">{{ r.number }}</strong>
+            <strong class="number"><RouterLink :to="`/repairs/${r.id}`" draggable="false">{{ r.number }}</RouterLink></strong>
             <span class="bike">{{ bikeName(r) }}</span>
             <span class="customer">{{ customerName(r) }}</span>
             <span class="mechanic">{{ mechanicName(r) }}</span>

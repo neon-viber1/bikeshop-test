@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import WorkshopView from './WorkshopView.vue'
 
 const repairs = [
@@ -31,7 +32,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 async function mountBoard() {
-  const w = mount(WorkshopView, { attachTo: document.body })
+  const w = mount(WorkshopView, {
+    attachTo: document.body,
+    global: { plugins: [createRouter({ history: createMemoryHistory(), routes: [{ path: '/repairs/:id', component: { template: '<div />' } }] })] },
+  })
   await flushPromises()
   return w
 }
