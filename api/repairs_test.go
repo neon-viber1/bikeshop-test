@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,8 +36,46 @@ func mkRepair(t *testing.T, h http.Handler, bikeID, mech string) Repair {
 	return decode[Repair](t, b)
 }
 
+// doHdr is like do with request headers and returns the response headers too.
+func doHdr(t *testing.T, h http.Handler, method, path, body string, hdr map[string]string) (int, []byte, http.Header) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code, rec.Body.Bytes(), rec.Header()
+}
+
+func getETag(t *testing.T, h http.Handler, id string) string {
+	t.Helper()
+	code, b, hd := doHdr(t, h, "GET", "/api/repairs/"+id, "", nil)
+	if code != 200 {
+		t.Fatalf("get repair: %d %s", code, b)
+	}
+	return hd.Get("ETag")
+}
+
+func patchStatusIf(t *testing.T, h http.Handler, id, status, etag string) (int, []byte, http.Header) {
+	t.Helper()
+	hdr := map[string]string{}
+	if etag != "" {
+		hdr["If-Match"] = etag
+	}
+	return doHdr(t, h, "PATCH", "/api/repairs/"+id+"/status", fmt.Sprintf(`{"status":%q}`, status), hdr)
+}
+
+// patchStatus reads the current ETag and sends the change with it.
 func patchStatus(t *testing.T, h http.Handler, id, status string) (int, []byte) {
-	return do(t, h, "PATCH", "/api/repairs/"+id+"/status", fmt.Sprintf(`{"status":%q}`, status))
+	t.Helper()
+	_, _, hd := doHdr(t, h, "GET", "/api/repairs/"+id, "", nil)
+	etag := hd.Get("ETag")
+	if etag == "" { // unknown id: send a placeholder so the 404 is reported
+		etag = `"0"`
+	}
+	code, b, _ := patchStatusIf(t, h, id, status, etag)
+	return code, b
 }
 
 var pathTo = map[string][]string{
@@ -119,9 +159,10 @@ func TestRepairStatusErrors(t *testing.T) {
 	if code != 409 {
 		t.Fatalf("bogus: %d %s", code, b)
 	}
-	code, b = do(t, h, "PATCH", "/api/repairs/"+r.ID+"/status", `nope`)
+	hdr := map[string]string{"If-Match": getETag(t, h, r.ID)}
+	code, b, _ = doHdr(t, h, "PATCH", "/api/repairs/"+r.ID+"/status", `nope`, hdr)
 	wantErr(t, code, b, 400, "body")
-	code, b = do(t, h, "PATCH", "/api/repairs/"+r.ID+"/status", `{}`)
+	code, b, _ = doHdr(t, h, "PATCH", "/api/repairs/"+r.ID+"/status", `{}`, hdr)
 	wantErr(t, code, b, 400, "status")
 	code, b = patchStatus(t, h, "r999", "diagnosed")
 	wantErr(t, code, b, 404, "id")
@@ -271,32 +312,177 @@ func TestMechanicsAndSeed(t *testing.T) {
 	}
 }
 
-func TestRepairConcurrentPatch(t *testing.T) {
+// snapshot returns the raw GET body and ETag of a repair.
+func snapshot(t *testing.T, h http.Handler, id string) (string, string) {
+	t.Helper()
+	_, b, hd := doHdr(t, h, "GET", "/api/repairs/"+id, "", nil)
+	return string(b), hd.Get("ETag")
+}
+
+func TestRepairETag(t *testing.T) {
 	h, _, bike := repairFixture(t)
 	r := mkRepair(t, h, bike.ID, "mech-1")
+	e1 := getETag(t, h, r.ID)
+	if len(e1) < 3 || e1[0] != '"' || e1[len(e1)-1] != '"' {
+		t.Fatalf("ETag %q is not a quoted tag", e1)
+	}
+	if e2 := getETag(t, h, r.ID); e2 != e1 {
+		t.Fatalf("ETag changed without a change: %q -> %q", e1, e2)
+	}
+	seen := map[string]bool{e1: true}
+	prev := e1
+	for _, to := range []string{"diagnosed", "in_repair", "ready"} {
+		code, b, hd := patchStatusIf(t, h, r.ID, to, prev)
+		if code != 200 {
+			t.Fatalf("patch %s: %d %s", to, code, b)
+		}
+		next := hd.Get("ETag")
+		if seen[next] || next == "" {
+			t.Fatalf("ETag %q not new after %s", next, to)
+		}
+		seen[next] = true
+		if got := getETag(t, h, r.ID); got != next {
+			t.Fatalf("PATCH ETag %q != GET ETag %q", next, got)
+		}
+		prev = next
+	}
+}
+
+func TestRepairIfMatchRequired(t *testing.T) {
+	h, _, bike := repairFixture(t)
+	r := mkRepair(t, h, bike.ID, "mech-1")
+	before, e := snapshot(t, h, r.ID)
+	code, b, _ := patchStatusIf(t, h, r.ID, "diagnosed", "")
+	wantErr(t, code, b, 428, "If-Match")
+	if after, e2 := snapshot(t, h, r.ID); after != before || e2 != e {
+		t.Fatalf("428 changed the repair:\n%s\n%s", before, after)
+	}
+	// unknown id stays 404
+	code, b, _ = patchStatusIf(t, h, "r999", "diagnosed", "")
+	wantErr(t, code, b, 404, "id")
+}
+
+func TestRepairStaleIfMatch(t *testing.T) {
+	h, _, bike := repairFixture(t)
+	r := mkRepair(t, h, bike.ID, "mech-1")
+	e1 := getETag(t, h, r.ID)
+	if code, b, _ := patchStatusIf(t, h, r.ID, "diagnosed", e1); code != 200 {
+		t.Fatalf("first: %d %s", code, b)
+	}
+	before, cur := snapshot(t, h, r.ID)
+	code, b, hd := patchStatusIf(t, h, r.ID, "in_repair", e1)
+	if code != 412 {
+		t.Fatalf("stale: %d %s", code, b)
+	}
+	got := decode[RepairWithHistory](t, b)
+	if got.Status != "diagnosed" || len(got.History) != 1 {
+		t.Fatalf("412 body is not the current repair: %s", b)
+	}
+	if hd.Get("ETag") != cur {
+		t.Fatalf("412 ETag %q, want %q", hd.Get("ETag"), cur)
+	}
+	if strings.TrimSpace(string(b)) != strings.TrimSpace(before) {
+		t.Fatalf("412 body differs from GET:\n%s\n%s", b, before)
+	}
+	if after, e := snapshot(t, h, r.ID); after != before || e != cur {
+		t.Fatalf("412 changed the repair")
+	}
+	// stale beats an illegal transition
+	if code, _, _ := patchStatusIf(t, h, r.ID, "collected", e1); code != 412 {
+		t.Fatalf("stale+illegal: %d", code)
+	}
+}
+
+func TestRepairIfMatchForms(t *testing.T) {
+	h, _, bike := repairFixture(t)
+	r := mkRepair(t, h, bike.ID, "mech-1")
+	e := getETag(t, h, r.ID)
+	before, _ := snapshot(t, h, r.ID)
+	for _, bad := range []string{"W/" + e, "abc", `"999"`, e[1 : len(e)-1]} {
+		if code, b, _ := patchStatusIf(t, h, r.ID, "diagnosed", bad); code != 412 {
+			t.Fatalf("If-Match %q: %d %s", bad, code, b)
+		}
+	}
+	if after, _ := snapshot(t, h, r.ID); after != before {
+		t.Fatalf("refused requests changed the repair")
+	}
+	if code, b, _ := patchStatusIf(t, h, r.ID, "diagnosed", `"999", `+e); code != 200 {
+		t.Fatalf("list: %d %s", code, b)
+	}
+	if code, b, _ := patchStatusIf(t, h, r.ID, "in_repair", "*"); code != 200 {
+		t.Fatalf("*: %d %s", code, b)
+	}
+}
+
+func TestRepairRefusalsChangeNothing(t *testing.T) {
+	h, _, bike := repairFixture(t)
+	r := mkRepair(t, h, bike.ID, "mech-1")
+	e := getETag(t, h, r.ID)
+	before, _ := snapshot(t, h, r.ID)
+	hdr := map[string]string{"If-Match": e}
+	if code, _, _ := patchStatusIf(t, h, r.ID, "collected", e); code != 409 {
+		t.Fatalf("illegal transition: %d", code)
+	}
+	if code, _, _ := doHdr(t, h, "PATCH", "/api/repairs/"+r.ID+"/status", `nope`, hdr); code != 400 {
+		t.Fatalf("bad body: %d", code)
+	}
+	if code, _, _ := doHdr(t, h, "PATCH", "/api/repairs/"+r.ID+"/status", `{}`, hdr); code != 400 {
+		t.Fatalf("empty status: %d", code)
+	}
+	if code, _, _ := patchStatusIf(t, h, "r999", "diagnosed", e); code != 404 {
+		t.Fatalf("unknown: %d", code)
+	}
+	if after, e2 := snapshot(t, h, r.ID); after != before || e2 != e {
+		t.Fatalf("refusals changed the repair")
+	}
+}
+
+// runSameETag sends one PATCH per target at the same time, all with the same ETag.
+func runSameETag(t *testing.T, targets []string) {
+	h, _, bike := repairFixture(t)
+	r := mkRepair(t, h, bike.ID, "mech-1")
+	etag := getETag(t, h, r.ID)
+	codes := make([]int, len(targets))
+	start := make(chan struct{})
 	var wg sync.WaitGroup
-	codes := make([]int, 12)
-	for i := range codes {
+	for i := range targets {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			codes[i], _ = patchStatus(t, h, r.ID, "diagnosed")
+			<-start
+			codes[i], _, _ = patchStatusIf(t, h, r.ID, targets[i], etag)
 		}(i)
 	}
+	close(start)
 	wg.Wait()
-	ok := 0
+	ok, stale := 0, 0
 	for _, c := range codes {
-		if c == 200 {
+		switch c {
+		case 200:
 			ok++
-		} else if c != 409 {
-			t.Fatalf("code %d", c)
+		case 412:
+			stale++
+		default:
+			t.Fatalf("unexpected code %d", c)
 		}
 	}
-	if ok != 1 {
-		t.Fatalf("%d successes, want 1", ok)
+	if ok != 1 || stale != len(targets)-1 {
+		t.Fatalf("%d successes and %d stale of %d, want exactly one success", ok, stale, len(targets))
 	}
 	_, b := do(t, h, "GET", "/api/repairs/"+r.ID, "")
 	if n := len(decode[RepairWithHistory](t, b).History); n != 1 {
-		t.Fatalf("history len %d", n)
+		t.Fatalf("history len %d, want 1", n)
 	}
+}
+
+func TestRepairConcurrentSameETag(t *testing.T) {
+	same := make([]string, 20)
+	mixed := make([]string, 20)
+	for i := range same {
+		same[i] = "diagnosed"
+		mixed[i] = []string{"diagnosed", "cancelled"}[i%2]
+	}
+	t.Run("same target", func(t *testing.T) { runSameETag(t, same) })
+	// both targets are legal from received, so only the ETag keeps one from winning over the other
+	t.Run("different targets", func(t *testing.T) { runSameETag(t, mixed) })
 }

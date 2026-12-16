@@ -45,10 +45,15 @@ func (s *Store) withLines(r RepairWithHistory) RepairWithHistory {
 }
 
 // editableRepair returns the repair when its parts and labour may change. The caller holds s.mu.
-func (s *Store) editableRepair(id string) (Repair, error) {
+// The If-Match check comes before the lock check, so a stale or missing precondition
+// is reported first and nothing is changed.
+func (s *Store) editableRepair(id, ifMatch string) (Repair, error) {
 	r, ok := s.repairs[id]
 	if !ok {
 		return Repair{}, ErrNotFound
+	}
+	if err := s.checkIfMatchLocked(id, r, ifMatch); err != nil {
+		return r, err
 	}
 	if r.Status == StatusCollected || r.Status == StatusCancelled {
 		return r, ErrRepairLocked
@@ -66,18 +71,26 @@ func (s *Store) reserve(partID string, delta int, number string) error {
 	return err
 }
 
+// bumpVersionLocked changes the repair's ETag without touching anything else.
+func (s *Store) bumpVersionLocked(id string) {
+	r := s.repairs[id]
+	r.Version++
+	s.repairs[id] = r
+}
+
 func (s *Store) afterChange(id string) RepairWithHistory {
 	r := s.repairs[id]
 	r.UpdatedAt = s.now()
+	r.Version++
 	s.repairs[id] = r
 	return s.withLines(RepairWithHistory{Repair: r, History: append([]StatusChange{}, s.histories[id]...)})
 }
 
 // AddRepairPart reserves qty of a part for the repair; an existing line of the same part grows.
-func (s *Store) AddRepairPart(repairID, partID string, qty int) (RepairWithHistory, error) {
+func (s *Store) AddRepairPart(repairID, partID string, qty int, ifMatch string) (RepairWithHistory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.editableRepair(repairID)
+	r, err := s.editableRepair(repairID, ifMatch)
 	if err != nil {
 		return RepairWithHistory{}, err
 	}
@@ -108,10 +121,10 @@ func (s *Store) AddRepairPart(repairID, partID string, qty int) (RepairWithHisto
 }
 
 // SetRepairPartQty changes a line's quantity, reserving or releasing the difference.
-func (s *Store) SetRepairPartQty(repairID, lineID string, qty int) (RepairWithHistory, error) {
+func (s *Store) SetRepairPartQty(repairID, lineID string, qty int, ifMatch string) (RepairWithHistory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.editableRepair(repairID)
+	r, err := s.editableRepair(repairID, ifMatch)
 	if err != nil {
 		return RepairWithHistory{}, err
 	}
@@ -133,10 +146,10 @@ func (s *Store) SetRepairPartQty(repairID, lineID string, qty int) (RepairWithHi
 }
 
 // RemoveRepairPart deletes a line and puts its quantity back in stock.
-func (s *Store) RemoveRepairPart(repairID, lineID string) (RepairWithHistory, error) {
+func (s *Store) RemoveRepairPart(repairID, lineID string, ifMatch string) (RepairWithHistory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.editableRepair(repairID)
+	r, err := s.editableRepair(repairID, ifMatch)
 	if err != nil {
 		return RepairWithHistory{}, err
 	}
@@ -155,10 +168,10 @@ func (s *Store) RemoveRepairPart(repairID, lineID string) (RepairWithHistory, er
 }
 
 // SetLabour sets the booked minutes; the caller validates the 15 minute steps.
-func (s *Store) SetLabour(repairID string, minutes int) (RepairWithHistory, error) {
+func (s *Store) SetLabour(repairID string, minutes int, ifMatch string) (RepairWithHistory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.editableRepair(repairID); err != nil {
+	if _, err := s.editableRepair(repairID, ifMatch); err != nil {
 		return RepairWithHistory{}, err
 	}
 	s.labour[repairID] = minutes

@@ -250,3 +250,50 @@ func TestConcurrentLastPiece(t *testing.T) {
 		t.Fatalf("ok=%d stock=%d", ok, got.Stock)
 	}
 }
+
+// Every change of parts and labour needs If-Match; a refused one changes nothing.
+func TestRepairPartsLabourIfMatch(t *testing.T) {
+	f := newPartsFixture(t, 10)
+	id := f.repair.ID
+	_, line, _ := doHdr(t, f.h, "POST", "/api/repairs/"+id+"/parts", `{"partId":"`+f.part.ID+`","quantity":1}`,
+		map[string]string{"If-Match": getETag(t, f.h, id)})
+	lineID := decode[RepairWithHistory](t, line).Parts[0].ID
+	stale := getETag(t, f.h, id)
+	if code, _, _ := doHdr(t, f.h, "PUT", "/api/repairs/"+id+"/labour", `{"minutes":15}`, map[string]string{"If-Match": stale}); code != 200 {
+		t.Fatalf("labour: %d", code)
+	}
+	cur := getETag(t, f.h, id)
+	if cur == stale {
+		t.Fatal("labour change did not change the ETag")
+	}
+	calls := []struct{ method, path, body string }{
+		{"POST", "/parts", `{"partId":"` + f.part.ID + `","quantity":1}`},
+		{"PATCH", "/parts/" + lineID, `{"quantity":3}`},
+		{"DELETE", "/parts/" + lineID, ``},
+		{"PUT", "/labour", `{"minutes":30}`},
+	}
+	for _, c := range calls {
+		before, _ := snapshot(t, f.h, id)
+		stockBefore := f.stock(t)
+		code, b, _ := doHdr(t, f.h, c.method, "/api/repairs/"+id+c.path, c.body, nil)
+		if code != 428 {
+			t.Errorf("%s %s without If-Match: %d %s", c.method, c.path, code, b)
+		}
+		code, b, hd := doHdr(t, f.h, c.method, "/api/repairs/"+id+c.path, c.body, map[string]string{"If-Match": stale})
+		if code != 412 {
+			t.Errorf("%s %s stale: %d %s", c.method, c.path, code, b)
+		}
+		if hd.Get("ETag") != cur {
+			t.Errorf("%s %s: 412 ETag %q, want %q", c.method, c.path, hd.Get("ETag"), cur)
+		}
+		if string(b) != before {
+			t.Errorf("%s %s: 412 body differs from GET", c.method, c.path)
+		}
+		if after, e := snapshot(t, f.h, id); after != before || e != cur || f.stock(t) != stockBefore {
+			t.Errorf("%s %s: refused request changed the repair or stock", c.method, c.path)
+		}
+	}
+	if code, _, _ := doHdr(t, f.h, "PUT", "/api/repairs/nope/labour", `{"minutes":15}`, nil); code != 404 {
+		t.Errorf("unknown id: %d", code)
+	}
+}

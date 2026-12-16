@@ -304,6 +304,7 @@ func (a *apiServer) createRepair(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusCreated, rep)
 }
 
@@ -313,6 +314,7 @@ func (a *apiServer) getRepair(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusOK, rep)
 }
 
@@ -327,7 +329,17 @@ func (a *apiServer) updateRepairStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "status", "status is required")
 		return
 	}
-	rep, err := a.store.UpdateRepairStatus(r.PathValue("id"), in.Status)
+	rep, err := a.store.UpdateRepairStatus(r.PathValue("id"), in.Status, r.Header.Get("If-Match"))
+	var se *StaleError
+	if errors.As(err, &se) {
+		w.Header().Set("ETag", se.Current.ETag())
+		writeJSON(w, http.StatusPreconditionFailed, se.Current)
+		return
+	}
+	if errors.Is(err, ErrPreconditionRequired) {
+		writeError(w, http.StatusPreconditionRequired, "If-Match", "If-Match header is required")
+		return
+	}
 	var te *TransitionError
 	if errors.As(err, &te) {
 		writeJSON(w, http.StatusConflict, transitionBody{Error: te.Error(), Field: "status", Allowed: te.Allowed})
@@ -342,6 +354,7 @@ func (a *apiServer) updateRepairStatus(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusOK, rep)
 }
 

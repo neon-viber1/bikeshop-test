@@ -18,7 +18,9 @@ func pdo(t *testing.T, h http.Handler, method, path, body string) *httptest.Resp
 		rd = bytes.NewReader(nil)
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(method, path, rd))
+	req := httptest.NewRequest(method, path, rd)
+	withIfMatch(h, req)
+	h.ServeHTTP(rec, req)
 	return rec
 }
 

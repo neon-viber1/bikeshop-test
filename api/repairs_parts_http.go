@@ -15,7 +15,13 @@ func registerRepairPartRoutes(mux *http.ServeMux, a *apiServer) {
 
 func repairLineError(w http.ResponseWriter, err error) {
 	var se *StockError
+	var stale *StaleError
 	switch {
+	case errors.As(err, &stale):
+		w.Header().Set("ETag", stale.Current.ETag())
+		writeJSON(w, http.StatusPreconditionFailed, stale.Current)
+	case errors.Is(err, ErrPreconditionRequired):
+		writeError(w, http.StatusPreconditionRequired, "If-Match", "If-Match header is required")
 	case errors.As(err, &se):
 		writeError(w, http.StatusConflict, "quantity", se.Error())
 	case errors.Is(err, ErrRepairLocked):
@@ -53,11 +59,12 @@ func (a *apiServer) addRepairPart(w http.ResponseWriter, r *http.Request) {
 	if !quantityOK(w, in.Quantity) {
 		return
 	}
-	rep, err := a.store.AddRepairPart(r.PathValue("id"), strings.TrimSpace(in.PartID), *in.Quantity)
+	rep, err := a.store.AddRepairPart(r.PathValue("id"), strings.TrimSpace(in.PartID), *in.Quantity, r.Header.Get("If-Match"))
 	if err != nil {
 		repairLineError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusCreated, rep)
 }
 
@@ -68,20 +75,22 @@ func (a *apiServer) patchRepairPart(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) || !quantityOK(w, in.Quantity) {
 		return
 	}
-	rep, err := a.store.SetRepairPartQty(r.PathValue("id"), r.PathValue("lineId"), *in.Quantity)
+	rep, err := a.store.SetRepairPartQty(r.PathValue("id"), r.PathValue("lineId"), *in.Quantity, r.Header.Get("If-Match"))
 	if err != nil {
 		repairLineError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusOK, rep)
 }
 
 func (a *apiServer) deleteRepairPart(w http.ResponseWriter, r *http.Request) {
-	rep, err := a.store.RemoveRepairPart(r.PathValue("id"), r.PathValue("lineId"))
+	rep, err := a.store.RemoveRepairPart(r.PathValue("id"), r.PathValue("lineId"), r.Header.Get("If-Match"))
 	if err != nil {
 		repairLineError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusOK, rep)
 }
 
@@ -96,10 +105,11 @@ func (a *apiServer) putLabour(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "minutes", "minutes must be a multiple of 15 between 0 and 1440")
 		return
 	}
-	rep, err := a.store.SetLabour(r.PathValue("id"), *in.Minutes)
+	rep, err := a.store.SetLabour(r.PathValue("id"), *in.Minutes, r.Header.Get("If-Match"))
 	if err != nil {
 		repairLineError(w, err)
 		return
 	}
+	w.Header().Set("ETag", rep.ETag())
 	writeJSON(w, http.StatusOK, rep)
 }
