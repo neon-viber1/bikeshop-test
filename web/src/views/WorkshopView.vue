@@ -122,7 +122,7 @@ async function moveRepair(id: string, to: Status, refocus = false) {
 
 <template>
   <h1>Workshop</h1>
-
+  <p><RouterLink to="/workshop/check-in">Check in a bike</RouterLink></p>
   <p v-if="loading">Loading the board…</p>
   <div v-else-if="loadError" class="load-error" role="alert">
     {{ loadError }} <button type="button" @click="load">Retry</button>
