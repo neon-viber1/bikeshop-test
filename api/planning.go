@@ -49,10 +49,17 @@ func hoursToMinutes(h float64) (int, bool) {
 	return int(r), true
 }
 
+// plannedLocked reports whether the plan still counts: the plans of collected
+// and cancelled repairs are kept on the repair but do not use the mechanic's day.
+func (s *Store) plannedLocked(id string) bool {
+	st := s.repairs[id].Status
+	return st != StatusCollected && st != StatusCancelled
+}
+
 func (s *Store) plannedMinutesLocked(mechanicID, date, exceptRepair string) int {
 	total := 0
 	for id, p := range s.plans {
-		if id != exceptRepair && p.MechanicID == mechanicID && p.Date == date {
+		if id != exceptRepair && s.plannedLocked(id) && p.MechanicID == mechanicID && p.Date == date {
 			total += p.minutes
 		}
 	}
@@ -216,7 +223,7 @@ func (s *Store) Planning(monday time.Time) PlanningWeek {
 			cell := MechanicDay{Date: date, Entries: []PlanEntry{}}
 			total := 0
 			for id, p := range s.plans {
-				if p.MechanicID != m.ID || p.Date != date {
+				if p.MechanicID != m.ID || p.Date != date || !s.plannedLocked(id) {
 					continue
 				}
 				rep := s.repairs[id]

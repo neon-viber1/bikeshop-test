@@ -265,3 +265,32 @@ func TestConcurrentPlanningNeverExceedsEight(t *testing.T) {
 		t.Fatalf("cell = %+v", cell)
 	}
 }
+
+func TestCancelledAndCollectedRepairsStopCounting(t *testing.T) {
+	f := newPlanFx(t)
+	a, b, c := f.repair(t, false), f.repair(t, false), f.repair(t, false)
+	if code, body := f.plan(t, a.ID, "mech-1", openMon, 8); code != 200 {
+		t.Fatalf("plan: %d %s", code, body)
+	}
+	if code, _ := f.plan(t, b.ID, "mech-1", openMon, 1); code != 409 {
+		t.Fatalf("full day: %d", code)
+	}
+	patchStatus(t, f.h, a.ID, "cancelled")
+	if cell := f.cell(t, "mech-1", openMon, openMon); cell.PlannedHours != 0 || len(cell.Entries) != 0 || cell.OverBooked {
+		t.Fatalf("cancelled plan still counts: %+v", cell)
+	}
+	if code, body := f.plan(t, b.ID, "mech-1", openMon, 8); code != 200 {
+		t.Fatalf("after cancel: %d %s", code, body)
+	}
+	for _, st := range []string{"diagnosed", "in_repair", "ready", "collected"} {
+		if code, body := patchStatus(t, f.h, b.ID, st); code != 200 {
+			t.Fatalf("%s: %d %s", st, code, body)
+		}
+	}
+	if cell := f.cell(t, "mech-1", openMon, openMon); cell.PlannedHours != 0 || len(cell.Entries) != 0 {
+		t.Fatalf("collected plan still counts: %+v", cell)
+	}
+	if code, _ := f.plan(t, c.ID, "mech-1", openMon, 8); code != 200 {
+		t.Fatal("day should be free")
+	}
+}

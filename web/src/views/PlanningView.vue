@@ -32,19 +32,23 @@ function shiftDate(d: string, days: number): string {
   return t.toISOString().slice(0, 10)
 }
 
+let loadSeq = 0
 async function load() {
+  const my = ++loadSeq
   loading.value = true
   loadError.value = ''
   try {
     const [w, r] = await Promise.all([getPlanning(weekParam.value || undefined), listRepairs()])
+    if (my !== loadSeq) return // a newer request is running: ignore this older answer
     week.value = w
     repairs.value = r.filter((x) => x.status !== 'collected' && x.status !== 'cancelled')
     if (!w.days.some((d) => d.date === date.value && d.open)) date.value = w.days.find((d) => d.open)?.date ?? ''
     if (!mechanicId.value && w.mechanics.length) mechanicId.value = w.mechanics[0].id
   } catch (e) {
+    if (my !== loadSeq) return
     loadError.value = e instanceof ApiError && e.status === 400 ? 'That week is not a valid date.' : 'The planning could not be loaded.'
   } finally {
-    loading.value = false
+    if (my === loadSeq) loading.value = false
   }
 }
 onMounted(load)

@@ -241,3 +241,22 @@ test('AC7: urgent can be set and changed on the repair page and is shown on the 
   await page.goto('/workshop')
   await expect(page.getByTestId(`card-${r.number}`).getByTestId('urgent-badge')).toHaveCount(0)
 })
+
+test('a cancelled repair no longer uses the mechanic\'s day', async ({ page, request }) => {
+  const week = '2027-10-04'
+  const day = '2027-10-05'
+  const a = await mkRepair(request)
+  const b = await mkRepair(request)
+  expect((await plan(request, a.id, 'mech-2', day, 8)).status()).toBe(200)
+  expect((await plan(request, b.id, 'mech-2', day, 1)).status()).toBe(409)
+  const res = await request.patch(`/api/repairs/${a.id}/status`, {
+    data: { status: 'cancelled' }, headers: { 'If-Match': await etagOf(request, a.id) },
+  })
+  expect(res.status()).toBe(200)
+  await page.goto(`/planning?week=${week}`)
+  await expect(grid(page, 'mech-2', day).getByTestId('cell-hours')).toHaveText('0 / 8 h')
+  await expect(grid(page, 'mech-2', day)).not.toContainText(a.number)
+  await uiPlan(page, { repair: b, mechanic: 'mech-2', date: day, hours: '8' })
+  await expect(grid(page, 'mech-2', day).getByTestId('cell-hours')).toHaveText('8 / 8 h')
+  await shot(page, '08-cancelled-frees-day.png')
+})

@@ -149,4 +149,20 @@ describe('PlanningView', () => {
     const { fetchMock } = await open((url) => base(url) ?? json({}), '/planning?week=2027-03-06')
     expect(fetchMock.mock.calls.some(([u]) => u === '/api/planning?week=2027-03-06')).toBe(true)
   })
+
+  it('ignores an older week response that arrives after a newer one', async () => {
+    let releaseOld: () => void = () => {}
+    const { w, router } = await open((url) => {
+      if (url === '/api/planning?week=2027-01-11') return new Promise((res) => { releaseOld = () => res(new Response(JSON.stringify(planning('2027-01-11')))) })
+      if (url === '/api/planning?week=2027-01-04') return json(planning('2027-01-04'))
+      return base(url) ?? json({})
+    })
+    await router.push('/planning?week=2027-01-11') // slow
+    await router.push('/planning?week=2027-01-04') // fast, newest
+    await flushPromises()
+    expect(w.get('[data-testid="week-label"]').text()).toBe('Week of 2027-01-04')
+    releaseOld()
+    await flushPromises()
+    expect(w.get('[data-testid="week-label"]').text()).toBe('Week of 2027-01-04')
+  })
 })
