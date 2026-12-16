@@ -42,7 +42,7 @@ const options = computed<Option[]>(() => {
     ...r.customers.map((x) => ({
       id: `gs-c-${x.id}`, group: 'Customers', text: x.name,
       context: [x.phone, x.email].filter(Boolean).join(' · '),
-      to: { path: '/customers', query: { q: x.name } },
+      to: { path: '/customers', query: { q: x.name, customerId: x.id } },
     })),
   ]
 })

@@ -150,7 +150,7 @@ test('AC6: choosing a result opens the right page and resets the box', async ({ 
   await box(page).press('ArrowUp') // wraps to the last option: the customer
   await expect(options(page).nth(2)).toHaveAttribute('aria-selected', 'true')
   await box(page).press('Enter')
-  await expect(page).toHaveURL(`/customers?q=${encodeURIComponent(d.c.name).replace(/%20/g, '+')}`)
+  await expect(page).toHaveURL(`/customers?q=${encodeURIComponent(d.c.name).replace(/%20/g, '+')}&customerId=${d.c.id}`)
   await expect(page.getByText(`Brand${d.t}`).first()).toBeVisible()
   await expect(box(page)).toHaveValue('')
   await expect(page.getByRole('listbox')).toHaveCount(0)
@@ -270,10 +270,37 @@ test('AC6: a customer without bikes is not a dead end', async ({ page, request }
   await page.goto('/parts')
   await box(page).fill(`nobike ${t}`)
   await options(page).filter({ hasText: c.name }).click()
-  await expect(page).toHaveURL(`/customers?q=${encodeURIComponent(c.name).replace(/%20/g, '+')}`)
+  await expect(page).toHaveURL(`/customers?q=${encodeURIComponent(c.name).replace(/%20/g, '+')}&customerId=${c.id}`)
   const match = page.getByTestId('matching-customer')
   await expect(match).toHaveCount(1)
   await expect(match).toContainText(c.name)
   await expect(match).toContainText('+31 6 5559 9999')
   await shot(page, 'search-11-customer-without-bikes.png')
+})
+
+test('AC6: with overlapping names the chosen customer is the only one shown', async ({ page, request }) => {
+  const t = token()
+  const mk = async (name: string, frame: string) => {
+    const c = await (await request.post('/api/customers', {
+      data: { name, phone: '+31 6 5558 1111', email: `${frame.toLowerCase()}@shop.example` },
+    })).json()
+    await request.post('/api/bikes', {
+      data: { customerId: c.id, brand: `Brand${frame}`, model: 'M', frameNumber: frame, type: 'city' },
+    })
+    return c
+  }
+  const a = await mk(`Olga ${t}`, `OV-A-${t}`)
+  await mk(`Olga ${t}-Jones`, `OV-B-${t}`)
+  await page.goto('/workshop')
+  await box(page).fill(`olga ${t}`)
+  await options(page).filter({ hasText: a.phone }).first().waitFor()
+  await options(page).filter({ hasText: `${a.email}` }).click()
+  await expect(page).toHaveURL(new RegExp(`customerId=${a.id}$`))
+  const match = page.getByTestId('matching-customer')
+  await expect(match).toHaveCount(1)
+  await expect(match).toContainText(a.email)
+  await expect(page.getByRole('cell', { name: `Brand OV-A-${t}`.replace(' ', '') })).toBeVisible()
+  await expect(page.getByText(`BrandOV-B-${t}`)).toHaveCount(0)
+  await expect(page.getByTestId('range')).toHaveText('1-1 of 1')
+  await shot(page, 'search-12-overlapping-names.png')
 })

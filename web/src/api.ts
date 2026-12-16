@@ -23,6 +23,7 @@ export interface BikePage {
 }
 export interface BikeParams {
   q: string
+  customerId?: string
   type: string
   sort: string
   page: number
@@ -31,6 +32,7 @@ export interface BikeParams {
 export async function fetchBikes(p: BikeParams, signal?: AbortSignal): Promise<BikePage> {
   const qs = new URLSearchParams()
   if (p.q) qs.set('q', p.q)
+  if (p.customerId) qs.set('customerId', p.customerId)
   if (p.type) qs.set('type', p.type)
   if (p.sort) qs.set('sort', p.sort)
   qs.set('page', String(p.page))

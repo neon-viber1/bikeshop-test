@@ -109,7 +109,7 @@ describe('GlobalSearch', () => {
     await type(w, 'anna')
     await w.findAll('[role=option]')[2].trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/customers?q=Anna+Kowalski')
+    expect(router.currentRoute.value.fullPath).toBe('/customers?q=Anna+Kowalski&customerId=c1')
   })
 
   it('Escape clears and closes', async () => {

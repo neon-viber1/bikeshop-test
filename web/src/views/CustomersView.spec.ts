@@ -44,6 +44,18 @@ describe('CustomersView', () => {
     expect(w.text()).toContain('No bikes found')
   })
 
+  it('scopes the list to the chosen customer when two names overlap', async () => {
+    const all = [customers[0], { id: 'c2', name: 'Anna Jones', phone: '222' }]
+    const fetchMock = vi.fn((url: string) => (url.includes('/api/customers') ? json(all) : json(pageOf(1))))
+    vi.stubGlobal('fetch', fetchMock)
+    const { w } = await mountAt('/customers?q=Anna&customerId=c1')
+    const m = w.findAll('[data-testid=matching-customer]')
+    expect(m).toHaveLength(1)
+    expect(m[0].text()).toContain('Anna')
+    expect(m[0].text()).not.toContain('Jones')
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('customerId=c1'))).toBe(true)
+  })
+
   it('shows an error with Retry that recovers', async () => {
     let fail = true
     vi.stubGlobal('fetch', vi.fn((url: string) => {

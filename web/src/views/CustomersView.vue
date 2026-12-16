@@ -67,7 +67,7 @@ function onSearch() {
   typing = true
   debounce = setTimeout(() => {
     typing = false
-    if (searchText.value !== state.value.q) go({ ...state.value, q: searchText.value, page: 1 })
+    if (searchText.value !== state.value.q) go({ ...state.value, q: searchText.value, customerId: '', page: 1 })
   }, 250)
 }
 function onType(e: Event) {
@@ -96,6 +96,10 @@ const canPrev = computed(() => state.value.page > 1)
 // Customers matching the search text, also those without a bike (the table lists bikes only)
 const matchingCustomers = computed(() => {
   const q = state.value.q.trim().toLowerCase()
+  if (state.value.customerId) {
+    const c = customers.value[state.value.customerId]
+    return c ? [c] : []
+  }
   if (!q) return []
   const digits = q.replace(/\D/g, '')
   return Object.values(customers.value)
@@ -123,12 +127,14 @@ const arrow = (col: string) => (state.value.sort === col ? '▲' : state.value.s
   </div>
 
   <section v-if="matchingCustomers.length" aria-label="Matching customers" class="matches">
-    <h2>Matching customers</h2>
+    <h2>{{ state.customerId ? 'Selected customer' : 'Matching customers' }}</h2>
     <ul>
       <li v-for="c in matchingCustomers" :key="c.id" data-testid="matching-customer">
         <strong>{{ c.name }}</strong> · {{ c.phone }}<template v-if="c.email"> · {{ c.email }}</template>
       </li>
     </ul>
+    <p v-if="state.customerId">Showing only this customer's bikes.
+      <button type="button" @click="go({ ...state, customerId: '', page: 1 })">Show all matches</button></p>
   </section>
 
   <p v-if="status === 'loading'" role="status">Loading…</p>
