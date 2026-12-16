@@ -7,33 +7,15 @@ import (
 	"strings"
 )
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-func storeError(w http.ResponseWriter, err error) {
+func partStoreError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, ErrPartNotFound):
+		writeError(w, http.StatusNotFound, "id", err.Error())
 	case errors.Is(err, ErrSKUConflict), errors.Is(err, ErrInsufficientStock):
-		writeError(w, http.StatusConflict, err.Error())
+		writeError(w, http.StatusConflict, "", err.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, "internal error")
+		writeError(w, http.StatusInternalServerError, "", "internal error")
 	}
-}
-
-func decodeBody(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	if err := dec.Decode(v); err != nil {
-		return errors.New("invalid JSON body")
-	}
-	return nil
 }
 
 // partInput is the writable part of a Part; money must be a JSON integer.
@@ -48,8 +30,8 @@ type partInput struct {
 // readPart returns the part and the stock as sent; stock is nil when omitted.
 func readPart(r *http.Request) (Part, *int, error) {
 	var in partInput
-	if err := decodeBody(r, &in); err != nil {
-		return Part{}, nil, err
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBodyBytes)).Decode(&in); err != nil {
+		return Part{}, nil, errors.New("invalid JSON body")
 	}
 	p := Part{SKU: strings.TrimSpace(in.SKU), Name: strings.TrimSpace(in.Name), PriceCents: in.PriceCents, MinimumStock: in.MinimumStock}
 	if in.Stock != nil {
@@ -78,12 +60,12 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 	mux.HandleFunc("POST /api/parts", func(w http.ResponseWriter, r *http.Request) {
 		p, _, err := readPart(r)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeError(w, http.StatusBadRequest, "", err.Error())
 			return
 		}
 		created, err := s.CreatePart(p)
 		if err != nil {
-			storeError(w, err)
+			partStoreError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, created)
@@ -91,7 +73,7 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 	mux.HandleFunc("GET /api/parts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.GetPart(r.PathValue("id"))
 		if err != nil {
-			storeError(w, err)
+			partStoreError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, p)
@@ -99,19 +81,19 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 	mux.HandleFunc("PUT /api/parts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, stock, err := readPart(r)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeError(w, http.StatusBadRequest, "", err.Error())
 			return
 		}
 		updated, err := s.UpdatePart(r.PathValue("id"), p, stock)
 		if err != nil {
-			storeError(w, err)
+			partStoreError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, updated)
 	})
 	mux.HandleFunc("DELETE /api/parts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.DeletePart(r.PathValue("id")); err != nil {
-			storeError(w, err)
+			partStoreError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -121,22 +103,21 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 			Delta  int    `json:"delta"`
 			Reason string `json:"reason"`
 		}
-		if err := decodeBody(r, &in); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+		if !decodeBody(w, r, &in) {
 			return
 		}
 		reason := strings.TrimSpace(in.Reason)
 		if in.Delta == 0 {
-			writeError(w, http.StatusBadRequest, "delta must be a non-zero integer")
+			writeError(w, http.StatusBadRequest, "", "delta must be a non-zero integer")
 			return
 		}
 		if reason == "" {
-			writeError(w, http.StatusBadRequest, "reason is required")
+			writeError(w, http.StatusBadRequest, "", "reason is required")
 			return
 		}
 		p, err := s.AdjustStock(r.PathValue("id"), in.Delta, reason)
 		if err != nil {
-			storeError(w, err)
+			partStoreError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, p)
@@ -144,7 +125,7 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 	mux.HandleFunc("GET /api/parts/{id}/stock-history", func(w http.ResponseWriter, r *http.Request) {
 		h, err := s.StockHistory(r.PathValue("id"))
 		if err != nil {
-			storeError(w, err)
+			partStoreError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, h)

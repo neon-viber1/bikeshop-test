@@ -27,6 +27,18 @@ npm run dev
 Starts the API on http://localhost:3001 and the web app on http://localhost:5173.
 Health check: `GET /api/health` returns `{"status":"ok"}`.
 
+## API
+
+JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
+
+- `POST /api/customers` – body `{name, phone, email?}`; 201, or 400 naming the invalid field
+- `GET /api/customers`, `GET|PUT|DELETE /api/customers/:id` – DELETE returns 409 while the customer still has bikes
+- `POST /api/bikes` – body `{customerId, brand, model, frameNumber, type}`; `type` is one of `city`, `road`, `mountain`, `cargo`, `electric`; 404 for an unknown `customerId`, 409 for a frame number already in use
+- `GET /api/bikes?q=&type=&page=&pageSize=&sort=` – returns `{items, total, page, pageSize}`; `q` is a case-insensitive substring match on brand, model, frame number or customer name; `sort` is one of `brand`, `customer`, `-brand`, `-customer`; `pageSize` defaults to 20 (1 to 100, larger values are rejected with 400)
+- `GET /api/bikes/:id` (customer embedded), `PUT /api/bikes/:id`, `DELETE /api/bikes/:id`
+
+The dev server starts with 12 customers, 25 bikes and 30 parts; tests start with an empty store.
+
 ## Parts API
 
 A part is `{id, sku, name, priceCents, stock, minimumStock}`. Money is whole

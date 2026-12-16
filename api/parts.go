@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("part not found")
+	ErrPartNotFound      = errors.New("part not found")
 	ErrSKUConflict       = errors.New("sku already exists")
 	ErrInsufficientStock = errors.New("insufficient stock")
 )
@@ -54,7 +54,7 @@ func (s *Store) GetPart(id string) (Part, error) {
 	defer s.mu.RUnlock()
 	i := s.indexOf(id)
 	if i < 0 {
-		return Part{}, ErrNotFound
+		return Part{}, ErrPartNotFound
 	}
 	return s.parts[i], nil
 }
@@ -80,7 +80,7 @@ func (s *Store) UpdatePart(id string, p Part, stock *int) (Part, error) {
 	defer s.mu.Unlock()
 	i := s.indexOf(id)
 	if i < 0 {
-		return Part{}, ErrNotFound
+		return Part{}, ErrPartNotFound
 	}
 	if s.skuTaken(p.SKU, id) {
 		return Part{}, ErrSKUConflict
@@ -102,7 +102,7 @@ func (s *Store) DeletePart(id string) error {
 	defer s.mu.Unlock()
 	i := s.indexOf(id)
 	if i < 0 {
-		return ErrNotFound
+		return ErrPartNotFound
 	}
 	s.parts = append(s.parts[:i], s.parts[i+1:]...)
 	delete(s.history, id)
@@ -116,7 +116,7 @@ func (s *Store) AdjustStock(id string, delta int, reason string) (Part, error) {
 	defer s.mu.Unlock()
 	i := s.indexOf(id)
 	if i < 0 {
-		return Part{}, ErrNotFound
+		return Part{}, ErrPartNotFound
 	}
 	next := s.parts[i].Stock + delta
 	if next < 0 {
@@ -132,7 +132,7 @@ func (s *Store) StockHistory(id string) ([]StockChange, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.indexOf(id) < 0 {
-		return nil, ErrNotFound
+		return nil, ErrPartNotFound
 	}
 	h := s.history[id]
 	out := make([]StockChange, len(h))

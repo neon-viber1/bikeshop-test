@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func do(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+func pdo(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	var rd *bytes.Reader
 	if body != "" {
@@ -22,7 +22,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	return rec
 }
 
-func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+func pdecode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	var v T
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
@@ -31,9 +31,9 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
-func TestSeed(t *testing.T) {
-	h := newRouter()
-	all := decode[[]Part](t, do(t, h, "GET", "/api/parts", ""))
+func TestPartsSeed(t *testing.T) {
+	h := newRouter(seeded())
+	all := pdecode[[]Part](t, pdo(t, h, "GET", "/api/parts", ""))
 	if len(all) != 30 {
 		t.Fatalf("parts = %d", len(all))
 	}
@@ -44,19 +44,19 @@ func TestSeed(t *testing.T) {
 	if len(skus) != 30 {
 		t.Fatalf("unique skus = %d", len(skus))
 	}
-	low := decode[[]Part](t, do(t, h, "GET", "/api/parts?lowStock=true", ""))
+	low := pdecode[[]Part](t, pdo(t, h, "GET", "/api/parts?lowStock=true", ""))
 	if len(low) != 5 {
 		t.Fatalf("low = %d", len(low))
 	}
 }
 
 func TestPartJSONShape(t *testing.T) {
-	h := newRouterWithStore(NewStore())
-	rec := do(t, h, "POST", "/api/parts", `{"sku":"A-1","name":"Bell","priceCents":1250,"stock":2,"minimumStock":1}`)
+	h := newRouter(NewStore())
+	rec := pdo(t, h, "POST", "/api/parts", `{"sku":"A-1","name":"Bell","priceCents":1250,"stock":2,"minimumStock":1}`)
 	if rec.Code != 201 {
 		t.Fatalf("status %d", rec.Code)
 	}
-	m := decode[map[string]any](t, rec)
+	m := pdecode[map[string]any](t, rec)
 	if len(m) != 6 {
 		t.Fatalf("keys = %v", m)
 	}
@@ -71,47 +71,47 @@ func TestPartJSONShape(t *testing.T) {
 }
 
 func TestCRUDAndSKU(t *testing.T) {
-	h := newRouterWithStore(NewStore())
-	a := decode[Part](t, do(t, h, "POST", "/api/parts", `{"id":"x","sku":"A-1","name":"Bell","priceCents":100,"stock":1,"minimumStock":1}`))
+	h := newRouter(NewStore())
+	a := pdecode[Part](t, pdo(t, h, "POST", "/api/parts", `{"id":"x","sku":"A-1","name":"Bell","priceCents":100,"stock":1,"minimumStock":1}`))
 	if a.ID == "x" || a.ID == "" {
 		t.Fatalf("id = %q", a.ID)
 	}
-	b := decode[Part](t, do(t, h, "POST", "/api/parts", `{"sku":"B-1","name":"Horn","priceCents":200,"stock":5,"minimumStock":1}`))
-	if c := do(t, h, "POST", "/api/parts", `{"sku":"a-1","name":"Dup","priceCents":1}`).Code; c != 409 {
+	b := pdecode[Part](t, pdo(t, h, "POST", "/api/parts", `{"sku":"B-1","name":"Horn","priceCents":200,"stock":5,"minimumStock":1}`))
+	if c := pdo(t, h, "POST", "/api/parts", `{"sku":"a-1","name":"Dup","priceCents":1}`).Code; c != 409 {
 		t.Fatalf("dup create = %d", c)
 	}
-	if c := do(t, h, "PUT", "/api/parts/"+b.ID, `{"sku":"A-1","name":"Horn","priceCents":200,"stock":5,"minimumStock":1}`).Code; c != 409 {
+	if c := pdo(t, h, "PUT", "/api/parts/"+b.ID, `{"sku":"A-1","name":"Horn","priceCents":200,"stock":5,"minimumStock":1}`).Code; c != 409 {
 		t.Fatalf("dup update = %d", c)
 	}
-	if got := decode[Part](t, do(t, h, "GET", "/api/parts/"+b.ID, "")); got.SKU != "B-1" {
+	if got := pdecode[Part](t, pdo(t, h, "GET", "/api/parts/"+b.ID, "")); got.SKU != "B-1" {
 		t.Fatalf("changed after 409: %+v", got)
 	}
-	rec := do(t, h, "PUT", "/api/parts/"+b.ID, `{"sku":"B-1","name":"Big horn","priceCents":250,"stock":7,"minimumStock":2}`)
-	if rec.Code != 200 || decode[Part](t, rec).Name != "Big horn" {
+	rec := pdo(t, h, "PUT", "/api/parts/"+b.ID, `{"sku":"B-1","name":"Big horn","priceCents":250,"stock":7,"minimumStock":2}`)
+	if rec.Code != 200 || pdecode[Part](t, rec).Name != "Big horn" {
 		t.Fatalf("update: %d %s", rec.Code, rec.Body)
 	}
-	hist := decode[[]StockChange](t, do(t, h, "GET", "/api/parts/"+b.ID+"/stock-history", ""))
+	hist := pdecode[[]StockChange](t, pdo(t, h, "GET", "/api/parts/"+b.ID+"/stock-history", ""))
 	if len(hist) != 1 || hist[0].Delta != 2 || hist[0].StockAfter != 7 {
 		t.Fatalf("history = %+v", hist)
 	}
-	if c := do(t, h, "DELETE", "/api/parts/"+b.ID, "").Code; c != 204 {
+	if c := pdo(t, h, "DELETE", "/api/parts/"+b.ID, "").Code; c != 204 {
 		t.Fatalf("delete = %d", c)
 	}
 	for _, r := range [][2]string{{"GET", ""}, {"PUT", `{"sku":"Z","name":"Z"}`}, {"DELETE", ""}} {
-		if c := do(t, h, r[0], "/api/parts/"+b.ID, r[1]).Code; c != 404 {
+		if c := pdo(t, h, r[0], "/api/parts/"+b.ID, r[1]).Code; c != 404 {
 			t.Fatalf("%s after delete = %d", r[0], c)
 		}
 	}
-	if c := do(t, h, "POST", "/api/parts/nope/stock", `{"delta":1,"reason":"x"}`).Code; c != 404 {
+	if c := pdo(t, h, "POST", "/api/parts/nope/stock", `{"delta":1,"reason":"x"}`).Code; c != 404 {
 		t.Fatalf("stock 404 = %d", c)
 	}
-	if c := do(t, h, "GET", "/api/parts/nope/stock-history", "").Code; c != 404 {
+	if c := pdo(t, h, "GET", "/api/parts/nope/stock-history", "").Code; c != 404 {
 		t.Fatalf("history 404 = %d", c)
 	}
 }
 
 func TestValidation(t *testing.T) {
-	h := newRouterWithStore(NewStore())
+	h := newRouter(NewStore())
 	for _, body := range []string{
 		`{"sku":"A","name":"N","priceCents":12.5}`,
 		`{"sku":"A","name":"N","priceCents":-1}`,
@@ -121,54 +121,54 @@ func TestValidation(t *testing.T) {
 		`{"sku":"A","name":"","priceCents":1}`,
 		`{bad`,
 	} {
-		if c := do(t, h, "POST", "/api/parts", body).Code; c != 400 {
+		if c := pdo(t, h, "POST", "/api/parts", body).Code; c != 400 {
 			t.Fatalf("%s = %d", body, c)
 		}
 	}
 }
 
 func TestFilters(t *testing.T) {
-	h := newRouterWithStore(NewStore())
-	do(t, h, "POST", "/api/parts", `{"sku":"BRK-9","name":"Brake pad","priceCents":1,"stock":2,"minimumStock":2}`)
-	do(t, h, "POST", "/api/parts", `{"sku":"CHN-9","name":"Chain","priceCents":1,"stock":3,"minimumStock":2}`)
-	if n := len(decode[[]Part](t, do(t, h, "GET", "/api/parts?q=BRAKE", ""))); n != 1 {
+	h := newRouter(NewStore())
+	pdo(t, h, "POST", "/api/parts", `{"sku":"BRK-9","name":"Brake pad","priceCents":1,"stock":2,"minimumStock":2}`)
+	pdo(t, h, "POST", "/api/parts", `{"sku":"CHN-9","name":"Chain","priceCents":1,"stock":3,"minimumStock":2}`)
+	if n := len(pdecode[[]Part](t, pdo(t, h, "GET", "/api/parts?q=BRAKE", ""))); n != 1 {
 		t.Fatalf("name q = %d", n)
 	}
-	if n := len(decode[[]Part](t, do(t, h, "GET", "/api/parts?q=chn", ""))); n != 1 {
+	if n := len(pdecode[[]Part](t, pdo(t, h, "GET", "/api/parts?q=chn", ""))); n != 1 {
 		t.Fatalf("sku q = %d", n)
 	}
-	low := decode[[]Part](t, do(t, h, "GET", "/api/parts?lowStock=true", ""))
+	low := pdecode[[]Part](t, pdo(t, h, "GET", "/api/parts?lowStock=true", ""))
 	if len(low) != 1 || low[0].SKU != "BRK-9" {
 		t.Fatalf("low = %+v", low)
 	}
 }
 
 func TestStockAndHistory(t *testing.T) {
-	h := newRouterWithStore(NewStore())
-	p := decode[Part](t, do(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":1,"stock":2}`))
+	h := newRouter(NewStore())
+	p := pdecode[Part](t, pdo(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":1,"stock":2}`))
 	path := "/api/parts/" + p.ID
-	if got := decode[[]StockChange](t, do(t, h, "GET", path+"/stock-history", "")); got == nil || len(got) != 0 {
+	if got := pdecode[[]StockChange](t, pdo(t, h, "GET", path+"/stock-history", "")); got == nil || len(got) != 0 {
 		t.Fatalf("empty history = %v", got)
 	}
-	if got := do(t, h, "GET", path+"/stock-history", "").Body.String(); got != "[]\n" {
+	if got := pdo(t, h, "GET", path+"/stock-history", "").Body.String(); got != "[]\n" {
 		t.Fatalf("empty body = %q", got)
 	}
-	if got := decode[Part](t, do(t, h, "POST", path+"/stock", `{"delta":3,"reason":"delivery"}`)); got.Stock != 5 {
+	if got := pdecode[Part](t, pdo(t, h, "POST", path+"/stock", `{"delta":3,"reason":"delivery"}`)); got.Stock != 5 {
 		t.Fatalf("stock = %d", got.Stock)
 	}
-	if c := do(t, h, "POST", path+"/stock", `{"delta":-6,"reason":"sale"}`).Code; c != 409 {
+	if c := pdo(t, h, "POST", path+"/stock", `{"delta":-6,"reason":"sale"}`).Code; c != 409 {
 		t.Fatalf("negative = %d", c)
 	}
-	if got := decode[Part](t, do(t, h, "POST", path+"/stock", `{"delta":-5,"reason":"sale"}`)); got.Stock != 0 {
+	if got := pdecode[Part](t, pdo(t, h, "POST", path+"/stock", `{"delta":-5,"reason":"sale"}`)); got.Stock != 0 {
 		t.Fatalf("to zero = %d", got.Stock)
 	}
-	if c := do(t, h, "POST", path+"/stock", `{"delta":0,"reason":"x"}`).Code; c != 400 {
+	if c := pdo(t, h, "POST", path+"/stock", `{"delta":0,"reason":"x"}`).Code; c != 400 {
 		t.Fatalf("zero delta = %d", c)
 	}
-	if c := do(t, h, "POST", path+"/stock", `{"delta":1}`).Code; c != 400 {
+	if c := pdo(t, h, "POST", path+"/stock", `{"delta":1}`).Code; c != 400 {
 		t.Fatalf("no reason = %d", c)
 	}
-	hist := decode[[]StockChange](t, do(t, h, "GET", path+"/stock-history", ""))
+	hist := pdecode[[]StockChange](t, pdo(t, h, "GET", path+"/stock-history", ""))
 	if len(hist) != 2 || hist[0].Delta != -5 || hist[0].StockAfter != 0 || hist[1].Delta != 3 || hist[1].StockAfter != 5 || hist[0].Reason != "sale" || hist[0].At.IsZero() {
 		t.Fatalf("history = %+v", hist)
 	}
@@ -176,8 +176,8 @@ func TestStockAndHistory(t *testing.T) {
 
 func TestConcurrentWithdrawLastPiece(t *testing.T) {
 	const n = 50
-	h := newRouterWithStore(NewStore())
-	p := decode[Part](t, do(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":1,"stock":1}`))
+	h := newRouter(NewStore())
+	p := pdecode[Part](t, pdo(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":1,"stock":1}`))
 	codes := make([]int, n)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -186,7 +186,7 @@ func TestConcurrentWithdrawLastPiece(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			codes[i] = do(t, h, "POST", "/api/parts/"+p.ID+"/stock", `{"delta":-1,"reason":"sale"}`).Code
+			codes[i] = pdo(t, h, "POST", "/api/parts/"+p.ID+"/stock", `{"delta":-1,"reason":"sale"}`).Code
 		}(i)
 	}
 	close(start)
@@ -203,10 +203,10 @@ func TestConcurrentWithdrawLastPiece(t *testing.T) {
 	if ok != 1 || conflict != n-1 {
 		t.Fatalf("ok=%d conflict=%d", ok, conflict)
 	}
-	if got := decode[Part](t, do(t, h, "GET", "/api/parts/"+p.ID, "")); got.Stock != 0 {
+	if got := pdecode[Part](t, pdo(t, h, "GET", "/api/parts/"+p.ID, "")); got.Stock != 0 {
 		t.Fatalf("stock = %d", got.Stock)
 	}
-	if hist := decode[[]StockChange](t, do(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 1 {
+	if hist := pdecode[[]StockChange](t, pdo(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 1 {
 		t.Fatalf("history = %d", len(hist))
 	}
 }
@@ -235,22 +235,24 @@ func TestConcurrentWithdrawLastPieceStore(t *testing.T) {
 }
 
 func TestPutWithoutStockKeepsStock(t *testing.T) {
-	h := newRouterWithStore(NewStore())
-	p := decode[Part](t, do(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":100,"stock":7,"minimumStock":1}`))
-	rec := do(t, h, "PUT", "/api/parts/"+p.ID, `{"sku":"A","name":"Renamed","priceCents":150,"minimumStock":2}`)
-	got := decode[Part](t, rec)
+	h := newRouter(NewStore())
+	p := pdecode[Part](t, pdo(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":100,"stock":7,"minimumStock":1}`))
+	rec := pdo(t, h, "PUT", "/api/parts/"+p.ID, `{"sku":"A","name":"Renamed","priceCents":150,"minimumStock":2}`)
+	got := pdecode[Part](t, rec)
 	if rec.Code != 200 || got.Stock != 7 || got.Name != "Renamed" || got.MinimumStock != 2 {
 		t.Fatalf("put: %d %+v", rec.Code, got)
 	}
-	if hist := decode[[]StockChange](t, do(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 0 {
+	if hist := pdecode[[]StockChange](t, pdo(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 0 {
 		t.Fatalf("history = %+v", hist)
 	}
 	// explicit stock 0 still sets stock to 0 and is recorded
-	got = decode[Part](t, do(t, h, "PUT", "/api/parts/"+p.ID, `{"sku":"A","name":"Renamed","priceCents":150,"stock":0}`))
+	got = pdecode[Part](t, pdo(t, h, "PUT", "/api/parts/"+p.ID, `{"sku":"A","name":"Renamed","priceCents":150,"stock":0}`))
 	if got.Stock != 0 {
 		t.Fatalf("explicit zero: %+v", got)
 	}
-	if hist := decode[[]StockChange](t, do(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 1 || hist[0].Delta != -7 {
+	if hist := pdecode[[]StockChange](t, pdo(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 1 || hist[0].Delta != -7 {
 		t.Fatalf("history = %+v", hist)
 	}
 }
+
+func seeded() *Store { s := NewStore(); seedParts(s); return s }
