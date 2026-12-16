@@ -115,6 +115,8 @@ links and the browser's Back/Forward buttons show the same list.
 
 `/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history, only the next statuses the API allows (buttons), and the parts and labour with a running total in euros. The Workshop page lists every repair with a link to its page.
 
+When a change is refused because someone else changed the repair first (412), the page shows an alert "This repair was changed by someone else. Your change was not saved." with what changed (status, parts, labour, total in euros), shows the current repair, and keeps the values you typed (part and quantity, line quantity, labour minutes); a Save button next to a kept value saves it again. Other refusals (409) keep their own message.
+
 ## Build
 
 ```
