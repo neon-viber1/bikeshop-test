@@ -9,11 +9,11 @@ export default defineConfig({
   use: { baseURL: 'http://localhost:5173' },
   projects: [
     // Specs that read the seeded data (customers, parts, ...) use the shared servers on 3001/5173.
-    { name: 'chromium', testIgnore: /checkin\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', testIgnore: /(checkin|workshop-day)\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     // The check-in specs create customers, bikes and repairs, so they get a separate server pair.
     {
       name: 'checkin',
-      testMatch: /checkin\.spec\.ts/,
+      testMatch: /(checkin|workshop-day)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:5174' },
     },
   ],

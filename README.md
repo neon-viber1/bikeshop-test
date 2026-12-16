@@ -168,6 +168,25 @@ The navigation bar has an NL / EN switch (the customer's quote page, which has n
 - Texts that the API returns (error messages) are shown as returned. Status values, bike types and quote states are translated by the client.
 - The CSV file format does not depend on the language: headers stay `sku,name,price,stock,minimum`, and prices `12.50` and `12,50` are read in both languages.
 
+## Walkthrough
+
+A day in the workshop: one repair from the counter to collection. `e2e/workshop-day.spec.ts` drives every step through the web app and takes the screenshots below (English, with the data of that test run).
+
+1. Check in the bike at the counter.
+   ![Check-in: the repair is registered](docs/screenshots/workshop-day-01-check-in.png)
+2. Plan the repair on a mechanic and a day.
+   ![Plan: 2 hours on the planning grid](docs/screenshots/workshop-day-02-plan.png)
+3. Add a part and labour on the repair order page.
+   ![Part and labour: running total of 110.00 euro](docs/screenshots/workshop-day-03-part-and-labour.png)
+4. The customer approves the quote through the link.
+   ![Quote approved by the customer](docs/screenshots/workshop-day-04-quote-approved.png)
+5. Finish the repair: status Ready.
+   ![Ready](docs/screenshots/workshop-day-05-ready.png)
+6. The customer collects the bike: status Collected.
+   ![Collected](docs/screenshots/workshop-day-06-collected.png)
+
+To regenerate them, run `npx playwright test e2e/workshop-day.spec.ts` and copy `e2e/screenshots/workshop-day-*.png` to `docs/screenshots/`. The spec also attaches them to the Playwright report.
+
 ## Build
 
 ```
