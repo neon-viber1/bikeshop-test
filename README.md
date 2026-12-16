@@ -64,6 +64,20 @@ dialog (amount, positive or negative, and a required reason) that stays open
 and shows the API's error when the change is refused. The Parts link in the
 navigation shows a badge with the number of low parts.
 
+### Parts CSV import and export
+
+"Import CSV" reads a supplier file with the columns `sku`, `name`, `price`,
+`stock` and `minimum` (header case-insensitive, any order). Comma and semicolon
+separators work, prices may be `12.50` or `12,50`, quoted fields may contain
+separators, quotes and line breaks, and a UTF-8 byte order mark is ignored. Files
+over 1 MB or without a required column are refused. A preview shows each row as
+New, Changed (old → new), Unchanged or Invalid (line number and reason); nothing
+is saved until "Import" is clicked, which saves new and changed rows, skips
+invalid ones and shows the added, changed and skipped counts. "Export CSV" writes
+`parts.csv`; text cells starting with `=`, `+`, `-`, `@` (or tab/CR) get a leading
+`'` so a spreadsheet does not run them as a formula. Values are always shown as
+plain text. Example files for the tests live in `e2e/fixtures`.
+
 ## Customers page
 
 `/customers` lists bikes with their customer, 20 per page, with Previous/Next

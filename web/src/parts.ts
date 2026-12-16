@@ -48,3 +48,25 @@ export async function adjustStock(id: string, delta: number, reason: string): Pr
   if (!res.ok) throw await errorFrom(res)
   return (await res.json()) as Part
 }
+
+export type PartInput = Omit<Part, 'id'>
+
+export async function createPart(part: PartInput): Promise<Part> {
+  const res = await fetch('/api/parts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(part),
+  })
+  if (!res.ok) throw await errorFrom(res)
+  return (await res.json()) as Part
+}
+
+export async function updatePart(id: string, part: PartInput): Promise<Part> {
+  const res = await fetch(`/api/parts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(part),
+  })
+  if (!res.ok) throw await errorFrom(res)
+  return (await res.json()) as Part
+}
