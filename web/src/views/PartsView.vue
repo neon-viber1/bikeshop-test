@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import AdjustStockDialog from '../components/AdjustStockDialog.vue'
+import PartsImport from '../components/PartsImport.vue'
 import { formatPrice, isLow, listParts, type Part } from '../parts'
 import { refreshLowCount } from '../partsStore'
 
@@ -52,6 +53,7 @@ function onSaved(updated: Part) {
 
 <template>
   <h1>Parts</h1>
+  <PartsImport @imported="load(); refreshLowCount()" />
   <label><input ref="filterBox" v-model="lowOnly" type="checkbox" /> Low stock only</label>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-else-if="loading && parts.length === 0">Loading…</p>
