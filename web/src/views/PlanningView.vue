@@ -54,19 +54,31 @@ async function load() {
 onMounted(load)
 watch(weekParam, load)
 
-// the week asked for last; set at once, because the route and the response
-// both arrive later than a second quick click
-let requested: string | null = null
-const go = (w: string | null) => {
-  requested = w
-  return router.push({ path: '/planning', query: w ? { week: w } : {} })
+const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && shiftDate(d, 0) === d
+
+// Monday of the current week, by the workshop's calendar (Europe/Amsterdam)
+function currentMonday(): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date())
+  const [y, m, d] = today.split('-').map(Number)
+  return shiftDate(today, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7))
 }
-watch(weekParam, (w) => { requested = w || null })
-// step from the week that was asked for (the URL), not from the one on screen:
-// that only changes once a response arrives, so quick clicks would lose a step
-const stepBase = () => requested || weekParam.value || week.value?.weekStart || ''
-const prevWeek = () => stepBase() && go(shiftDate(stepBase(), -7))
-const nextWeek = () => stepBase() && go(shiftDate(stepBase(), 7))
+
+// The week asked for last. It is set at once, because the route and the
+// response both arrive later than a second quick click; the route only
+// takes over (Back/Forward, typed URL) when no navigation of ours is pending.
+let requested = ''
+let pending = 0
+const go = (w: string | null, base = w ?? currentMonday()) => {
+  requested = base
+  pending++
+  return router.push({ path: '/planning', query: w ? { week: w } : {} }).finally(() => { pending-- })
+}
+watch(weekParam, (w) => { if (!pending) requested = w })
+// step from the week that was asked for, not from the one on screen; an
+// unreadable ?week= falls back to the loaded week or this week
+const stepBase = () => [requested, weekParam.value, week.value?.weekStart ?? ''].find((d) => d && isDate(d)) ?? currentMonday()
+const prevWeek = () => go(shiftDate(stepBase(), -7))
+const nextWeek = () => go(shiftDate(stepBase(), 7))
 const thisWeek = () => go(null)
 
 const openDays = computed(() => week.value?.days.filter((d) => d.open) ?? [])

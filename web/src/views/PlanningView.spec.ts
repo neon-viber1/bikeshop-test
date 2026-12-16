@@ -172,6 +172,27 @@ describe('PlanningView', () => {
     await flushPromises()
   })
 
+  it('a quick Previous click after This week steps from the current week', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-01-13T10:00:00Z')) // Wednesday; Monday is 2027-01-11
+    try {
+      const { w, router } = await open((url) => base(url) ?? json({}), '/planning?week=2027-03-01')
+      await w.get('[data-testid="week-today"]').trigger('click')
+      await w.get('[data-testid="week-prev"]').trigger('click') // before anything has loaded
+      await flushPromises()
+      expect(router.currentRoute.value.query.week).toBe('2027-01-04')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('steps out of an invalid ?week= without throwing', async () => {
+    const { w, router } = await open((url) => (url.startsWith('/api/planning?week=abc') ? json({ error: 'bad', field: 'week' }, 400) : base(url) ?? json({})), '/planning?week=abc')
+    await w.get('[data-testid="week-next"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.week).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
   it('ignores an older week response that arrives after a newer one', async () => {
     let releaseOld: () => void = () => {}
     const { w, router } = await open((url) => {
