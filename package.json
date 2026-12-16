@@ -1,0 +1,16 @@
+{
+  "name": "bikeshop",
+  "private": true,
+  "workspaces": ["web"],
+  "scripts": {
+    "build": "cd api && go build -o bin/api . && cd .. && npm run build --workspace web",
+    "test": "cd api && go test ./... && cd .. && npm test --workspace web",
+    "e2e": "playwright test",
+    "dev": "concurrently -k -n api,web \"cd api && go run .\" \"npm run dev --workspace web\""
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.1.0"
+  }
+}
