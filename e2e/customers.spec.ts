@@ -68,7 +68,7 @@ for (const [label, idx] of [['Customer', 1], ['Brand', 3]] as const) {
 test('AC4: search and type filter narrow the list and reset to page 1', async ({ page }) => {
   await page.goto('/customers?page=2')
   await expect(range(page)).toHaveText('21-25 of 25')
-  await page.getByLabel('Search').fill('Gazelle')
+  await page.getByLabel('Search', { exact: true }).fill('Gazelle')
   await expect(range(page)).toHaveText('1-2 of 2')
   await expect(page).not.toHaveURL(/page=/)
   expect(await col(page, 3)).toEqual(['Gazelle', 'Gazelle'])
@@ -84,7 +84,7 @@ test('AC4: search and type filter narrow the list and reset to page 1', async ({
 
 test('AC5: state lives in the URL; reload, shared link, Back/Forward', async ({ page, context }) => {
   await page.goto('/customers')
-  await page.getByLabel('Search').fill('a')
+  await page.getByLabel('Search', { exact: true }).fill('a')
   await expect(page).toHaveURL(/q=a/)
   await page.getByLabel('Type').selectOption('city')
   await expect(page).toHaveURL(/type=city/)
@@ -99,7 +99,7 @@ test('AC5: state lives in the URL; reload, shared link, Back/Forward', async ({ 
   await page.reload()
   await expect(range(page)).toHaveText(text!)
   expect(await rows(page).allTextContents()).toEqual(before)
-  await expect(page.getByLabel('Search')).toHaveValue('a')
+  await expect(page.getByLabel('Search', { exact: true })).toHaveValue('a')
   await expect(page.getByLabel('Type')).toHaveValue('city')
 
   const other = await context.newPage()
@@ -115,13 +115,13 @@ test('AC5: state lives in the URL; reload, shared link, Back/Forward', async ({ 
   await page.goBack()
   await expect(page).not.toHaveURL(/type=/)
   await expect(page.getByLabel('Type')).toHaveValue('')
-  await expect(page.getByLabel('Search')).toHaveValue('a')
+  await expect(page.getByLabel('Search', { exact: true })).toHaveValue('a')
   await page.goBack()
   await expect(page).not.toHaveURL(/q=/)
-  await expect(page.getByLabel('Search')).toHaveValue('')
+  await expect(page.getByLabel('Search', { exact: true })).toHaveValue('')
   await expect(range(page)).toHaveText('1-20 of 25')
   await page.goForward()
-  await expect(page.getByLabel('Search')).toHaveValue('a')
+  await expect(page.getByLabel('Search', { exact: true })).toHaveValue('a')
   await shot(page, '05-url-state.png')
 })
 
@@ -139,9 +139,9 @@ test('AC6: a slow earlier search never replaces a later one', async ({ page }) =
   })
   await page.goto('/customers')
   await expect(rows(page)).toHaveCount(20)
-  await page.getByLabel('Search').fill('Trek')
+  await page.getByLabel('Search', { exact: true }).fill('Trek')
   await expect.poll(() => slowSeen).toBe(true)
-  await page.getByLabel('Search').fill('Cube')
+  await page.getByLabel('Search', { exact: true }).fill('Cube')
   await expect(range(page)).toHaveText('1-2 of 2')
   release()
   await page.waitForTimeout(500)
@@ -164,7 +164,7 @@ test('AC7: loading, empty and error states with Retry', async ({ page }) => {
   await expect(rows(page)).toHaveCount(20)
   await page.unroute('**/api/bikes?**')
 
-  await page.getByLabel('Search').fill('zzzz-no-match')
+  await page.getByLabel('Search', { exact: true }).fill('zzzz-no-match')
   await expect(page.getByText('No bikes found')).toBeVisible()
   await shot(page, '08-empty.png')
 

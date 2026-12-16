@@ -369,3 +369,24 @@ func TestCreateBikesSameFrameParallel(t *testing.T) {
 		t.Fatalf("codes = %v", codes)
 	}
 }
+
+func TestListBikesByCustomerID(t *testing.T) {
+	h := newRouter(NewStore())
+	a := mkCustomer(t, h, "Anna Kowalski")
+	b := mkCustomer(t, h, "Anna Kowalski-Jones")
+	mkBike(t, h, a.ID, "Gazelle", "A1", "ID-1", "city")
+	mkBike(t, h, b.ID, "Trek", "B1", "ID-2", "road")
+	mkBike(t, h, b.ID, "Trek", "B2", "ID-3", "road")
+	if p := list(t, h, "?q=anna%20kowalski"); p.Total != 3 {
+		t.Fatalf("name substring should match both owners: %+v", p)
+	}
+	if p := list(t, h, "?q=anna%20kowalski&customerId="+a.ID); p.Total != 1 || p.Items[0].FrameNumber != "ID-1" {
+		t.Fatalf("customerId a: %+v", p)
+	}
+	if p := list(t, h, "?customerId="+b.ID); p.Total != 2 {
+		t.Fatalf("customerId b: %+v", p)
+	}
+	if p := list(t, h, "?customerId=nope"); p.Total != 0 || p.Items == nil {
+		t.Fatalf("unknown customerId: %+v", p)
+	}
+}

@@ -67,7 +67,7 @@ function onSearch() {
   typing = true
   debounce = setTimeout(() => {
     typing = false
-    if (searchText.value !== state.value.q) go({ ...state.value, q: searchText.value, page: 1 })
+    if (searchText.value !== state.value.q) go({ ...state.value, q: searchText.value, customerId: '', page: 1 })
   }, 250)
 }
 function onType(e: Event) {
@@ -93,6 +93,21 @@ const range = computed(() => {
 })
 const hasNext = computed(() => state.value.page * pageSize.value < total.value)
 const canPrev = computed(() => state.value.page > 1)
+// Customers matching the search text, also those without a bike (the table lists bikes only)
+const matchingCustomers = computed(() => {
+  const q = state.value.q.trim().toLowerCase()
+  if (state.value.customerId) {
+    const c = customers.value[state.value.customerId]
+    return c ? [c] : []
+  }
+  if (!q) return []
+  const digits = q.replace(/\D/g, '')
+  return Object.values(customers.value)
+    .filter((c) =>
+      [c.name, c.phone, c.email ?? ''].some((v) => v.toLowerCase().includes(q)) ||
+      (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+})
 const arrow = (col: string) => (state.value.sort === col ? '▲' : state.value.sort === '-' + col ? '▼' : '')
 </script>
 
@@ -110,6 +125,17 @@ const arrow = (col: string) => (state.value.sort === col ? '▲' : state.value.s
       </select>
     </label>
   </div>
+
+  <section v-if="matchingCustomers.length" aria-label="Matching customers" class="matches">
+    <h2>{{ state.customerId ? 'Selected customer' : 'Matching customers' }}</h2>
+    <ul>
+      <li v-for="c in matchingCustomers" :key="c.id" data-testid="matching-customer">
+        <strong>{{ c.name }}</strong> · {{ c.phone }}<template v-if="c.email"> · {{ c.email }}</template>
+      </li>
+    </ul>
+    <p v-if="state.customerId">Showing only this customer's bikes.
+      <button type="button" @click="go({ ...state, customerId: '', page: 1 })">Show all matches</button></p>
+  </section>
 
   <p v-if="status === 'loading'" role="status">Loading…</p>
   <div v-else-if="status === 'error'" role="alert" class="error">
@@ -158,5 +184,7 @@ th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #ddd
 th button { font: inherit; font-weight: bold; background: none; border: 0; cursor: pointer; padding: 0; }
 .pager { display: flex; gap: 1rem; align-items: center; margin-top: 1rem; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
+.matches h2 { font-size: 1rem; margin: 0 0 0.25rem; }
+.matches ul { margin: 0 0 1rem; padding-left: 1.25rem; }
 .error { color: #b00020; }
 </style>

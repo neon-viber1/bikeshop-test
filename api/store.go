@@ -205,7 +205,8 @@ type BikePage struct {
 
 // BikeQuery describes a bike listing request.
 type BikeQuery struct {
-	Q        string
+	Q          string
+	CustomerID string
 	Type     string
 	Page     int
 	PageSize int
@@ -418,6 +419,9 @@ func (s *Store) ListBikes(q BikeQuery) BikePage {
 	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	items := make([]Bike, 0, len(s.bikes))
 	for _, b := range s.bikes {
+		if q.CustomerID != "" && b.CustomerID != q.CustomerID {
+			continue
+		}
 		if q.Type != "" && b.Type != q.Type {
 			continue
 		}
