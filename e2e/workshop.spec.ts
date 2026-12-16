@@ -185,6 +185,20 @@ test('AC5: optimistic move rolls back on network failure and server error', asyn
   expect(saved.status).toBe('received')
 })
 
+test('AC5: a card that went stale is refused (412), moves back to where the repair really is and says why', async ({ page, request }) => {
+  const r = await createRepair(request)
+  await openBoard(page)
+  // someone else changes the repair after the board loaded
+  const etag = (await request.get(`/api/repairs/${r.id}`)).headers()['etag']
+  const other = await request.patch(`/api/repairs/${r.id}/status`, { data: { status: 'diagnosed' }, headers: { 'If-Match': etag } })
+  expect(other.ok()).toBeTruthy()
+  await page.getByRole('button', { name: `Move ${r.number} to Diagnosed` }).click()
+  await expect(page.getByRole('alert')).toContainText('changed by someone else')
+  await expect(column(page, 'diagnosed').getByTestId(`card-${r.number}`)).toBeVisible()
+  await expect(column(page, 'received').getByTestId(`card-${r.number}`)).toHaveCount(0)
+  await shot(page, '06b-stale-412.png')
+})
+
 test('AC6: mechanic filter narrows cards and counts', async ({ page, request }) => {
   const mine = await createRepair(request, { mechanicId: 'mech-3', bikeId: 'b4' })
   const none = await createRepair(request, { bikeId: 'b5' })

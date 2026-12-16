@@ -13,13 +13,17 @@ const json = (body: unknown, status = 200) =>
 
 let patch: (url: string) => Promise<Response>
 let urls: string[]
+let patchHeaders: Record<string, string> = {}
+let etagOf = (id: string) => `${id}-v1`
 
 beforeEach(() => {
   urls = []
   patch = () => json({ ...repairs[0], status: 'diagnosed' })
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     urls.push(`${init?.method ?? 'GET'} ${url}`)
-    if (init?.method === 'PATCH') return patch(url)
+    if (init?.method === 'PATCH') { patchHeaders = (init.headers ?? {}) as Record<string, string>; return patch(url) }
+    const one = /^\/api\/repairs\/(r\d)$/.exec(url)
+    if (one) return Promise.resolve(new Response(JSON.stringify(repairs.find((r) => r.id === one[1])), { headers: { ETag: `"${etagOf(one[1])}"` } }))
     if (url.startsWith('/api/repairs')) return json(repairs)
     if (url === '/api/mechanics') return json([{ id: 'm1', name: 'Sam' }, { id: 'm2', name: 'Noor' }])
     if (url.startsWith('/api/bikes')) return json({ items: [
@@ -42,6 +46,25 @@ async function mountBoard() {
 const countOf = (w: ReturnType<typeof mount>, s: string) => w.get(`[data-testid="column-${s}"] [data-testid="count"]`).text()
 
 describe('WorkshopView', () => {
+  it('sends the ETag read when the board loaded, not a fresh one', async () => {
+    const w = await mountBoard()
+    etagOf = () => 'changed-later'
+    await w.get('[data-testid="card-R-0001"] button:not([disabled])').trigger('click')
+    await flushPromises()
+    expect(patchHeaders['If-Match']).toBe('"r1-v1"')
+    expect(urls.filter((u) => u === 'GET /api/repairs/r1')).toHaveLength(1)
+    etagOf = (id: string) => `${id}-v1`
+  })
+
+  it('moves a card back to where it really is when the repair changed elsewhere (412)', async () => {
+    patch = () => json({ ...repairs[0], status: 'in_repair' }, 412)
+    const w = await mountBoard()
+    await w.get('[data-testid="card-R-0001"] button:not([disabled])').trigger('click')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('changed by someone else')
+    expect(w.get('[data-testid="column-in_repair"]').find('[data-testid="card-R-0001"]').exists()).toBe(true)
+  })
+
   it('requests only board statuses and shows columns with counts', async () => {
     const w = await mountBoard()
     const req = urls.find((u) => u.includes('/api/repairs'))!

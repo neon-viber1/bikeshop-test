@@ -13,7 +13,6 @@ export interface Mechanic { id: string; name: string }
 export interface Bike { id: string; customerId: string; brand: string; model: string }
 export interface Customer { id: string; name: string }
 
-export class MoveError extends Error {}
 
 async function getJSON<T>(url: string): Promise<T> {
   const res = await fetch(url)
@@ -21,8 +20,29 @@ async function getJSON<T>(url: string): Promise<T> {
   return res.json() as Promise<T>
 }
 
-export function getRepairs(statuses: Status[]): Promise<Repair[]> {
-  return getJSON(`/api/repairs?${statuses.map((s) => `status=${s}`).join('&')}`)
+// ETag of each repair as the board last read it. A move sends it as If-Match, so a card
+// that went stale (another tab or user changed the repair) is refused with 412.
+const etags = new Map<string, string>()
+const remember = (id: string, res: Response) => {
+  const tag = res.headers?.get?.('ETag')
+  if (tag) etags.set(id, tag)
+}
+
+export async function getRepairs(statuses: Status[]): Promise<Repair[]> {
+  const list = await getJSON<Repair[]>(`/api/repairs?${statuses.map((s) => `status=${s}`).join('&')}`)
+  // The list has no ETags: read each repair once so every card carries the tag of its loaded state.
+  return Promise.all(list.map(async (r) => {
+    try {
+      const res = await fetch(`/api/repairs/${encodeURIComponent(r.id)}`)
+      if (!res.ok) { etags.delete(r.id); return r }
+      remember(r.id, res)
+      const detail = await res.json()
+      return detail && typeof detail.status === 'string' ? { ...r, status: detail.status, mechanicId: detail.mechanicId ?? '', updatedAt: detail.updatedAt } : r
+    } catch {
+      etags.delete(r.id)
+      return r
+    }
+  }))
 }
 export const getMechanics = () => getJSON<Mechanic[]>('/api/mechanics')
 export const getCustomers = () => getJSON<Customer[]>('/api/customers')
@@ -32,21 +52,17 @@ export async function getBikes(): Promise<Bike[]> {
 }
 export const getBike = (id: string) => getJSON<Bike>(`/api/bikes/${id}`)
 
-// The API may require an If-Match header (the repair's current ETag) on status changes.
-async function currentETag(id: string): Promise<string | null> {
-  try {
-    const res = await fetch(`/api/repairs/${id}`)
-    return res.ok ? res.headers?.get?.('ETag') ?? null : null
-  } catch {
-    return null
-  }
+export const CONFLICT_MESSAGE = 'This repair was changed by someone else. Your change was not saved.'
+
+export class MoveError extends Error {
+  constructor(message: string, public current?: Repair) { super(message) }
 }
 
 export async function patchStatus(id: string, status: Status): Promise<Repair> {
+  const etag = etags.get(id)
   let res: Response
-  const etag = await currentETag(id)
   try {
-    res = await fetch(`/api/repairs/${id}/status`, {
+    res = await fetch(`/api/repairs/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
       body: JSON.stringify({ status }),
@@ -54,13 +70,12 @@ export async function patchStatus(id: string, status: Status): Promise<Repair> {
   } catch {
     throw new MoveError('the server could not be reached')
   }
+  remember(id, res)
+  let body: any = null
+  try { body = await res.json() } catch { /* no body */ }
+  if (res.status === 412) throw new MoveError(CONFLICT_MESSAGE, body ?? undefined)
   if (!res.ok) {
-    let msg = `the server answered ${res.status}`
-    try {
-      const body = await res.json()
-      if (body && typeof body.error === 'string') msg = body.error
-    } catch { /* keep default message */ }
-    throw new MoveError(msg)
+    throw new MoveError(typeof body?.error === 'string' ? body.error : `the server answered ${res.status}`)
   }
-  return res.json()
+  return body
 }
