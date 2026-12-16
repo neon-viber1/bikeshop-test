@@ -14,6 +14,7 @@ onMounted(refreshLowCount)
     <RouterLink to="/my-day">My day</RouterLink>
     <RouterLink to="/customers">Customers</RouterLink>
     <RouterLink to="/workshop">Workshop</RouterLink>
+    <RouterLink to="/reports">Reports</RouterLink>
     <RouterLink to="/parts">
       Parts
       <span v-if="lowStockCount > 0" class="badge" data-testid="low-stock-badge">{{ lowStockCount }}<span class="sr-only"> parts low on stock</span></span>
