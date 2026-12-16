@@ -45,6 +45,10 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 
 The dev server starts with 12 customers, 25 bikes, 3 mechanics and 10 repairs; tests start with an empty store.
 
+## Workshop board
+
+`/workshop` shows the open repairs (everything except collected and cancelled) in the columns Received, Diagnosed, Waiting for parts, In repair and Ready, each with a count. It relies on the repairs, bikes, customers and mechanics API endpoints and only offers the moves the status flow allows. A card can be dragged to an allowed column, or moved with the keyboard: Tab to a card, then to its "Move to ..." button and press Enter or Space. Moves are applied at once and reverted with an error message when the API refuses or fails; results are announced in a polite live region. The Mechanic filter (All, Unassigned, each mechanic) narrows the board.
+
 ## Build
 
 ```
