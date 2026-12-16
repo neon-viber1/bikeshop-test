@@ -27,7 +27,8 @@ function focusables(): HTMLElement[] {
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     e.preventDefault()
-    emit('close')
+    // Closing mid-request would drop the result, leaving the table stale.
+    if (!busy.value) emit('close')
     return
   }
   if (e.key !== 'Tab') return
@@ -96,7 +97,7 @@ async function submit() {
         <p v-if="error" role="alert" class="error">{{ error }}</p>
         <p class="actions">
           <button type="submit" :disabled="busy">Save</button>
-          <button type="button" @click="emit('close')">Cancel</button>
+          <button type="button" :disabled="busy" @click="emit('close')">Cancel</button>
         </p>
       </form>
     </div>

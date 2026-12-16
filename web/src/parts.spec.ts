@@ -63,4 +63,15 @@ describe('AdjustStockDialog', () => {
     await w.get('[role=dialog]').trigger('keydown', { key: 'Escape' })
     expect(w.emitted('close')).toHaveLength(1)
   })
+
+  it('ignores Escape while a save is in flight', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})))
+    const w = mount(AdjustStockDialog, { props: { part } })
+    await w.get('#adjust-amount').setValue('2')
+    await w.get('#adjust-reason').setValue('delivery')
+    await w.get('form').trigger('submit')
+    await w.get('[role=dialog]').trigger('keydown', { key: 'Escape' })
+    expect(w.emitted('close')).toBeUndefined()
+    expect(w.findAll('button')[1].attributes('disabled')).toBeDefined()
+  })
 })
