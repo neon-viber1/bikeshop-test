@@ -41,6 +41,8 @@ func newRouter(store *Store) *http.ServeMux {
 	mux.HandleFunc("GET /api/repairs/{id}", a.getRepair)
 	mux.HandleFunc("PATCH /api/repairs/{id}/status", a.updateRepairStatus)
 	mux.HandleFunc("GET /api/mechanics", a.listMechanics)
+	registerRepairPartRoutes(mux, a)
+	registerQuoteRoutes(mux, a)
 	return mux
 }
 
@@ -329,6 +331,11 @@ func (a *apiServer) updateRepairStatus(w http.ResponseWriter, r *http.Request) {
 	var te *TransitionError
 	if errors.As(err, &te) {
 		writeJSON(w, http.StatusConflict, transitionBody{Error: te.Error(), Field: "status", Allowed: te.Allowed})
+		return
+	}
+	var ae *ApprovalRequiredError
+	if errors.As(err, &ae) {
+		writeError(w, http.StatusConflict, "status", ae.Error())
 		return
 	}
 	if err != nil {
