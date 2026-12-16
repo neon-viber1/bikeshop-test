@@ -6,8 +6,13 @@ import (
 )
 
 func newRouter() *http.ServeMux {
+	return newRouterWithStore(NewSeededStore())
+}
+
+func newRouterWithStore(s *Store) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", handleHealth)
+	registerPartRoutes(mux, s)
 	return mux
 }
 

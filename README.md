@@ -27,6 +27,16 @@ npm run dev
 Starts the API on http://localhost:3001 and the web app on http://localhost:5173.
 Health check: `GET /api/health` returns `{"status":"ok"}`.
 
+## Parts API
+
+A part is `{id, sku, name, priceCents, stock, minimumStock}`. Money is whole
+integer cents. The API starts with 30 seeded parts, five of them low on stock.
+
+- `GET /api/parts?q=&lowStock=true` – search by sku or name; `lowStock` returns parts with stock at or below their minimum
+- `POST /api/parts`, `GET|PUT|DELETE /api/parts/{id}` – CRUD; a duplicate `sku` returns 409
+- `POST /api/parts/{id}/stock` with `{delta, reason}` – returns the updated part; a change that would make the stock negative returns 409 and changes nothing
+- `GET /api/parts/{id}/stock-history` – `{delta, reason, at, stockAfter}`, newest first
+
 ## Build
 
 ```
