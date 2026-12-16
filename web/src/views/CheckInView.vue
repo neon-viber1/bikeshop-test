@@ -134,12 +134,24 @@ async function discardCreatedCustomer(): Promise<boolean> {
 async function useConflictingBike() {
   const b = frameConflict.value
   if (!b) return
+  // The owner may have been registered after this page loaded its customers: refresh before giving up.
+  let owner = customers.value.find((c) => c.id === b.customerId)
+  if (!owner) {
+    try {
+      const fresh = await api.listCustomers()
+      owner = fresh.find((c) => c.id === b.customerId)
+      if (owner) customers.value = fresh.concat(customers.value.filter((c) => !fresh.some((f) => f.id === c.id)))
+    } catch { /* reported below */ }
+  }
+  if (!owner) {
+    submitError.value = 'Could not find the owner of this bike. Reload the page and try again.'
+    return
+  }
   if (!(await discardCreatedCustomer())) {
     submitError.value = 'Could not remove the customer that was just created. Try again.'
     return
   }
-  const owner = customers.value.find((c) => c.id === b.customerId)
-  if (owner) chooseCustomer(owner)
+  chooseCustomer(owner)
   chooseBike(b)
   if (!allBikes.value.some((x) => x.id === b.id)) allBikes.value.push(b)
   delete errors.frameNumber

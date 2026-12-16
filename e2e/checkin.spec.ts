@@ -344,6 +344,41 @@ test('AC6 when removing the new customer fails, Use this bike reports it and kee
   expect(await customersWith(request, email)).toHaveLength(0)
 })
 
+test('AC6 Use this bike works when the bike owner was registered after the page loaded', async ({ page, request }) => {
+  const tag = uid()
+  const email = `${tag}@e2e.example.com`
+  const phone = `+31 6 ${Math.floor(10000000 + Math.random() * 89999999)}`
+  const frame = 'LATE-' + tag
+  await page.goto('/workshop/check-in')
+  await page.getByRole('button', { name: 'New customer' }).click()
+  // owner and bike are both registered elsewhere after the page has loaded its lists
+  const owner = await mkCustomer(request)
+  const other = await request.post(`${API}/bikes`, {
+    data: { customerId: owner.id, brand: 'X', model: 'Y', frameNumber: frame, type: 'city' },
+  })
+  expect(other.status()).toBe(201)
+  await page.getByLabel('Name', { exact: true }).fill('New ' + tag)
+  await page.getByLabel('Phone').fill(phone)
+  await page.getByLabel('Email (optional)').fill(email)
+  await page.getByLabel('Brand').fill('B' + tag)
+  await page.getByLabel('Model').fill('M' + tag)
+  await page.getByLabel('Frame number').fill(frame)
+  await page.getByLabel('Type').selectOption('city')
+  await page.getByLabel('Description').fill('late owner')
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await page.getByRole('button', { name: 'Use this bike' }).click()
+  await expect(page.getByTestId('selected-customer')).toContainText(owner.name)
+  await expect(page.getByTestId('selected-bike')).toContainText(frame)
+  await page.getByLabel('Description').fill('late owner')
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Repair R-\d{4} registered/)
+  await expect(page.locator('section.panel')).toContainText('Customer: ' + owner.name)
+  expect(await customersWith(request, email)).toHaveLength(0)
+  const bikes = await bikesFor(request, frame)
+  expect(bikes.total).toBe(1)
+  expect(await repairsOf(request, bikes.items[0].id)).toHaveLength(1)
+})
+
 test('AC7 open repair on the bike warns with its number and needs a tick', async ({ page, request }) => {
   const c = await mkCustomer(request)
   const b = await mkBike(request, c.id)
