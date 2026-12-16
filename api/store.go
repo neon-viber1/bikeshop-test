@@ -10,8 +10,23 @@ import (
 	"time"
 )
 
-// Part is a placeholder filled in by a later story.
-type Part struct{ ID string }
+// Part is a stocked item. Money is stored as whole cents.
+type Part struct {
+	ID           string `json:"id"`
+	SKU          string `json:"sku"`
+	Name         string `json:"name"`
+	PriceCents   int64  `json:"priceCents"`
+	Stock        int    `json:"stock"`
+	MinimumStock int    `json:"minimumStock"`
+}
+
+// StockChange is one entry of a part's stock history.
+type StockChange struct {
+	Delta      int       `json:"delta"`
+	Reason     string    `json:"reason"`
+	At         time.Time `json:"at"`
+	StockAfter int       `json:"stockAfter"`
+}
 
 // Repair is a repair order for a bike.
 type Repair struct {
@@ -164,6 +179,8 @@ type Store struct {
 	mechanics map[string]Mechanic
 	nextRepr  int
 	parts     []Part
+	partSeq   int
+	history   map[string][]StockChange
 	now       func() time.Time
 }
 
@@ -176,6 +193,7 @@ func NewStore() *Store {
 		histories: map[string][]StatusChange{},
 		mechanics: map[string]Mechanic{},
 		parts:     []Part{},
+		history:   map[string][]StockChange{},
 		now:       time.Now,
 	}
 }
