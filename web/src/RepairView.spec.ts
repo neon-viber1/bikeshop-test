@@ -135,3 +135,51 @@ describe('RepairView', () => {
     })
   })
 })
+
+describe('RepairView quote', () => {
+  const quote = (over: Record<string, unknown> = {}) => ({
+    id: 'q1', repairId: 'r1', code: 'abc', status: 'pending', remark: '', lines: [], labourMinutes: 0,
+    partsCents: 10000, labourCents: 0, subtotalCents: 10000, vatCents: 2100, totalCents: 12100,
+    createdAt: now, decidedAt: null, path: '/quote/abc', current: true, valid: false, ...over,
+  })
+  const route = (rep: unknown) => (url: string) =>
+    url.endsWith('/mechanics') ? json([]) : url.includes('/bikes/') ? json(bike) : json(rep)
+
+  it('offers to create a quote and posts it', async () => {
+    let created = false
+    const w = await open((url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/quote')) { created = true; return json(quote(), 201) }
+      return route({ ...repair('diagnosed'), quote: created ? quote() : null })(url)
+    })
+    expect(w.text()).toContain('No quote yet')
+    await w.get('[data-testid="create-quote"]').trigger('click')
+    await flushPromises()
+    expect(created).toBe(true)
+    expect(w.get('[data-testid="quote-total"]').text()).toBe('€121.00')
+    expect(w.get('[data-testid="quote-vat"]').text()).toBe('€21.00')
+    expect(w.get('[data-testid="quote-status"]').text()).toContain('pending')
+    expect(w.get('[data-testid="quote-link"]').attributes('href')).toBe('/quote/abc')
+  })
+
+  it.each([
+    ['approved', { status: 'approved', valid: true }, 'approved'],
+    ['declined', { status: 'declined' }, 'declined'],
+    ['outdated', { status: 'approved', current: false }, 'outdated'],
+  ])('shows a %s quote', async (_n, over, text) => {
+    const w = await open(route({ ...repair('diagnosed'), quote: quote(over) }))
+    expect(w.get('[data-testid="quote-status"]').text()).toContain(text)
+  })
+
+  it('shows the refusal when the API requires approval', async () => {
+    const w = await open((url, init) => {
+      if (init?.method === 'PATCH') {
+        return json({ error: 'quote approval required for repairs above 100.00 euro incl. VAT', field: 'status' }, 409)
+      }
+      return route(repair('diagnosed'))(url)
+    })
+    await w.findAll('.actions button').find((b) => b.text() === 'Mark as In repair')!.trigger('click')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('quote approval required')
+    expect(w.get('[data-testid="status"]').text()).toContain('Diagnosed')
+  })
+})

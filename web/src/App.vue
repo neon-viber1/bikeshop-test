@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { RouterLink, RouterView } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { lowStockCount, refreshLowCount } from './partsStore'
 
+const route = useRoute()
 onMounted(refreshLowCount)
 </script>
 
 <template>
-  <nav aria-label="Main" class="navbar">
+  <nav v-if="!route.meta.public" aria-label="Main" class="navbar">
     <RouterLink to="/" class="brand">Spoke &amp; Chain</RouterLink>
     <RouterLink to="/customers">Customers</RouterLink>
     <RouterLink to="/workshop">Workshop</RouterLink>
