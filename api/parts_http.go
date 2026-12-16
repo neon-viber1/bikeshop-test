@@ -41,29 +41,33 @@ type partInput struct {
 	SKU          string `json:"sku"`
 	Name         string `json:"name"`
 	PriceCents   int64  `json:"priceCents"`
-	Stock        int    `json:"stock"`
+	Stock        *int   `json:"stock"`
 	MinimumStock int    `json:"minimumStock"`
 }
 
-func readPart(r *http.Request) (Part, error) {
+// readPart returns the part and the stock as sent; stock is nil when omitted.
+func readPart(r *http.Request) (Part, *int, error) {
 	var in partInput
 	if err := decodeBody(r, &in); err != nil {
-		return Part{}, err
+		return Part{}, nil, err
 	}
-	p := Part{SKU: strings.TrimSpace(in.SKU), Name: strings.TrimSpace(in.Name), PriceCents: in.PriceCents, Stock: in.Stock, MinimumStock: in.MinimumStock}
+	p := Part{SKU: strings.TrimSpace(in.SKU), Name: strings.TrimSpace(in.Name), PriceCents: in.PriceCents, MinimumStock: in.MinimumStock}
+	if in.Stock != nil {
+		p.Stock = *in.Stock
+	}
 	switch {
 	case p.SKU == "":
-		return p, errors.New("sku is required")
+		return p, nil, errors.New("sku is required")
 	case p.Name == "":
-		return p, errors.New("name is required")
+		return p, nil, errors.New("name is required")
 	case p.PriceCents < 0:
-		return p, errors.New("priceCents must not be negative")
+		return p, nil, errors.New("priceCents must not be negative")
 	case p.Stock < 0:
-		return p, errors.New("stock must not be negative")
+		return p, nil, errors.New("stock must not be negative")
 	case p.MinimumStock < 0:
-		return p, errors.New("minimumStock must not be negative")
+		return p, nil, errors.New("minimumStock must not be negative")
 	}
-	return p, nil
+	return p, in.Stock, nil
 }
 
 func registerPartRoutes(mux *http.ServeMux, s *Store) {
@@ -72,7 +76,7 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 		writeJSON(w, http.StatusOK, s.ListParts(q.Get("q"), q.Get("lowStock") == "true"))
 	})
 	mux.HandleFunc("POST /api/parts", func(w http.ResponseWriter, r *http.Request) {
-		p, err := readPart(r)
+		p, _, err := readPart(r)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -93,12 +97,12 @@ func registerPartRoutes(mux *http.ServeMux, s *Store) {
 		writeJSON(w, http.StatusOK, p)
 	})
 	mux.HandleFunc("PUT /api/parts/{id}", func(w http.ResponseWriter, r *http.Request) {
-		p, err := readPart(r)
+		p, stock, err := readPart(r)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		updated, err := s.UpdatePart(r.PathValue("id"), p)
+		updated, err := s.UpdatePart(r.PathValue("id"), p, stock)
 		if err != nil {
 			storeError(w, err)
 			return

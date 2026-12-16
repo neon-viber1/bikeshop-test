@@ -72,9 +72,10 @@ func (s *Store) CreatePart(p Part) (Part, error) {
 	return p, nil
 }
 
-// UpdatePart replaces the part's fields. When stock differs from the current
-// amount, a history entry with reason "manual edit" is recorded.
-func (s *Store) UpdatePart(id string, p Part) (Part, error) {
+// UpdatePart replaces the part's fields. Stock is only changed when stock is
+// non-nil and differs from the current amount; that records a history entry
+// with reason "manual edit". A nil stock keeps the current amount.
+func (s *Store) UpdatePart(id string, p Part, stock *int) (Part, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.indexOf(id)
@@ -85,6 +86,10 @@ func (s *Store) UpdatePart(id string, p Part) (Part, error) {
 		return Part{}, ErrSKUConflict
 	}
 	p.ID = id
+	p.Stock = s.parts[i].Stock
+	if stock != nil {
+		p.Stock = *stock
+	}
 	if d := p.Stock - s.parts[i].Stock; d != 0 {
 		s.history[id] = append(s.history[id], StockChange{Delta: d, Reason: "manual edit", At: time.Now().UTC(), StockAfter: p.Stock})
 	}

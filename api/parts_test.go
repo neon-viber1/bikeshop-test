@@ -233,3 +233,24 @@ func TestConcurrentWithdrawLastPieceStore(t *testing.T) {
 		t.Fatalf("successes = %d", ok)
 	}
 }
+
+func TestPutWithoutStockKeepsStock(t *testing.T) {
+	h := newRouterWithStore(NewStore())
+	p := decode[Part](t, do(t, h, "POST", "/api/parts", `{"sku":"A","name":"N","priceCents":100,"stock":7,"minimumStock":1}`))
+	rec := do(t, h, "PUT", "/api/parts/"+p.ID, `{"sku":"A","name":"Renamed","priceCents":150,"minimumStock":2}`)
+	got := decode[Part](t, rec)
+	if rec.Code != 200 || got.Stock != 7 || got.Name != "Renamed" || got.MinimumStock != 2 {
+		t.Fatalf("put: %d %+v", rec.Code, got)
+	}
+	if hist := decode[[]StockChange](t, do(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 0 {
+		t.Fatalf("history = %+v", hist)
+	}
+	// explicit stock 0 still sets stock to 0 and is recorded
+	got = decode[Part](t, do(t, h, "PUT", "/api/parts/"+p.ID, `{"sku":"A","name":"Renamed","priceCents":150,"stock":0}`))
+	if got.Stock != 0 {
+		t.Fatalf("explicit zero: %+v", got)
+	}
+	if hist := decode[[]StockChange](t, do(t, h, "GET", "/api/parts/"+p.ID+"/stock-history", "")); len(hist) != 1 || hist[0].Delta != -7 {
+		t.Fatalf("history = %+v", hist)
+	}
+}
