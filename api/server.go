@@ -35,6 +35,12 @@ func newRouter(store *Store) *http.ServeMux {
 	mux.HandleFunc("GET /api/bikes/{id}", a.getBike)
 	mux.HandleFunc("PUT /api/bikes/{id}", a.updateBike)
 	mux.HandleFunc("DELETE /api/bikes/{id}", a.deleteBike)
+	registerPartRoutes(mux, store)
+	mux.HandleFunc("GET /api/repairs", a.listRepairs)
+	mux.HandleFunc("POST /api/repairs", a.createRepair)
+	mux.HandleFunc("GET /api/repairs/{id}", a.getRepair)
+	mux.HandleFunc("PATCH /api/repairs/{id}/status", a.updateRepairStatus)
+	mux.HandleFunc("GET /api/mechanics", a.listMechanics)
 	return mux
 }
 
@@ -136,6 +142,10 @@ func bikeInput(w http.ResponseWriter, r *http.Request) (Bike, bool) {
 
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrUnknownBike):
+		writeError(w, http.StatusNotFound, "bikeId", "bike not found")
+	case errors.Is(err, ErrUnknownMechanic):
+		writeError(w, http.StatusNotFound, "mechanicId", "mechanic not found")
 	case errors.Is(err, ErrUnknownCustomer):
 		writeError(w, http.StatusNotFound, "customerId", "customer not found")
 	case errors.Is(err, ErrFrameInUse):
@@ -265,4 +275,81 @@ func (a *apiServer) listBikes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.store.ListBikes(q))
+}
+
+type transitionBody struct {
+	Error   string   `json:"error"`
+	Field   string   `json:"field"`
+	Allowed []string `json:"allowed"`
+}
+
+func (a *apiServer) createRepair(w http.ResponseWriter, r *http.Request) {
+	var in Repair
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	in = Repair{BikeID: strings.TrimSpace(in.BikeID), Description: strings.TrimSpace(in.Description), MechanicID: strings.TrimSpace(in.MechanicID)}
+	switch {
+	case in.BikeID == "":
+		writeError(w, http.StatusBadRequest, "bikeId", "bikeId is required")
+		return
+	case in.Description == "":
+		writeError(w, http.StatusBadRequest, "description", "description is required")
+		return
+	}
+	rep, err := a.store.CreateRepair(in)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, rep)
+}
+
+func (a *apiServer) getRepair(w http.ResponseWriter, r *http.Request) {
+	rep, err := a.store.GetRepair(r.PathValue("id"))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (a *apiServer) updateRepairStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Status string `json:"status"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if strings.TrimSpace(in.Status) == "" {
+		writeError(w, http.StatusBadRequest, "status", "status is required")
+		return
+	}
+	rep, err := a.store.UpdateRepairStatus(r.PathValue("id"), in.Status)
+	var te *TransitionError
+	if errors.As(err, &te) {
+		writeJSON(w, http.StatusConflict, transitionBody{Error: te.Error(), Field: "status", Allowed: te.Allowed})
+		return
+	}
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (a *apiServer) listRepairs(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query()
+	q := RepairQuery{Statuses: p["status"], MechanicID: p.Get("mechanicId"), BikeID: p.Get("bikeId")}
+	for _, st := range q.Statuses {
+		if !contains(repairStatuses, st) {
+			writeError(w, http.StatusBadRequest, "status", "status must be one of "+strings.Join(repairStatuses, ", "))
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, a.store.ListRepairs(q))
+}
+
+func (a *apiServer) listMechanics(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, a.store.ListMechanics())
 }
