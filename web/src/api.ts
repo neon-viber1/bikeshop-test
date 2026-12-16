@@ -130,8 +130,10 @@ export interface BikeWithCustomer {
 }
 export interface Mechanic { id: string; name: string }
 
+export const CONFLICT_MESSAGE = 'This repair was changed by someone else. Your change was not saved.'
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public allowed?: string[]) {
+  constructor(public status: number, message: string, public allowed?: string[], public current?: RepairWithHistory) {
     super(message)
   }
 }
@@ -151,7 +153,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (rid && tag) repairETags.set(rid, tag)
   let body: any = null
   try { body = await res.json() } catch { /* no body */ }
-  if (res.status === 412) throw new ApiError(412, 'This repair was changed by someone else. It has been reloaded; check it and try again.')
+  if (res.status === 412) throw new ApiError(412, CONFLICT_MESSAGE, undefined, body ?? undefined)
   if (!res.ok) throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`, body?.allowed)
   return body as T
 }

@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
-  ApiError, addRepairPart, createQuote, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
+  ApiError, CONFLICT_MESSAGE, addRepairPart, createQuote, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
   setLabour, setRepairPartQty,
   type BikeWithCustomer, type Mechanic, type Part, type RepairWithHistory,
 } from '../api'
 import { actionLabel, nextStatuses, statusLabel } from '../repairStatus'
+import { describeRepairChanges } from '../repairChanges'
 
 const route = useRoute()
 const repair = ref<RepairWithHistory | null>(null)
@@ -23,6 +24,11 @@ const loadError = ref('')
 const actionError = ref('')
 const busy = ref(false)
 const quoteError = ref('')
+// Set when the API refused a change because the repair moved on; the typed values below are kept.
+const conflict = ref<string[] | null>(null)
+// Values typed into the quantity and labour fields that are not saved yet (kept after a refusal).
+const qtyDrafts = ref<Record<string, number>>({})
+const labourDraft = ref<number | null>(null)
 let seq = 0
 
 const id = computed(() => String(route.params.id))
@@ -57,6 +63,9 @@ async function load() {
   partsListError.value = ''
   repair.value = null
   bike.value = null
+  conflict.value = null
+  qtyDrafts.value = {}
+  labourDraft.value = null
   try {
     const r = await getRepair(id.value)
     const [b, m, p] = await Promise.all([getBike(r.bikeId), listMechanics(), fetchParts()])
@@ -81,14 +90,35 @@ async function refresh() {
   if (my === seq) repair.value = r
 }
 
+// A refused change (412): show the current repair and tell what changed. Typed values stay as they are.
+async function handleConflict(e: ApiError, wanted?: string) {
+  const before = repair.value
+  let cur = e.current
+  if (!cur || !Array.isArray(cur.parts)) cur = await getRepair(id.value)
+  const lines = before ? describeRepairChanges(before, cur) : []
+  if (wanted && !nextStatuses(cur.status).includes(wanted)) {
+    lines.push(`"${actionLabel(wanted)}" is no longer possible for this repair.`)
+  }
+  repair.value = cur
+  conflict.value = lines
+  const p = await fetchParts()
+  if (p) parts.value = p
+}
+
 async function change(status: string) {
   if (busy.value) return
   busy.value = true
   actionError.value = ''
   try {
     await patchStatus(id.value, status)
+    conflict.value = null
     await refresh()
   } catch (e) {
+    if (e instanceof ApiError && e.status === 412) {
+      try { await handleConflict(e, status) } catch { /* keep current view */ }
+      busy.value = false
+      return
+    }
     actionError.value = e instanceof Error ? e.message : 'Could not change the status'
     try { await refresh() } catch { /* keep current view */ }
   } finally {
@@ -97,15 +127,22 @@ async function change(status: string) {
 }
 
 // Runs one parts or labour change, then reloads the repair and the part list so stock and total are current.
-async function edit(fn: () => Promise<unknown>, failure: string) {
+async function edit(fn: () => Promise<unknown>, failure: string, settled?: () => void) {
   if (busy.value) return
   busy.value = true
   partsError.value = ''
   try {
     await fn()
+    conflict.value = null
   } catch (e) {
+    if (e instanceof ApiError && e.status === 412) {
+      try { await handleConflict(e) } catch { /* keep current view */ }
+      busy.value = false
+      return
+    }
     partsError.value = e instanceof Error ? e.message : failure
   }
+  settled?.() // saved or refused for another reason (not a 412): the field shows the server value again
   try {
     const my = seq
     const [r, p] = await Promise.all([getRepair(id.value), fetchParts()])
@@ -129,6 +166,7 @@ async function makeQuote() {
   quoteError.value = ''
   try {
     await createQuote(id.value)
+    conflict.value = null
   } catch (e) {
     quoteError.value = e instanceof Error ? e.message : 'Could not create the quote'
   }
@@ -140,11 +178,20 @@ const addPart = () => {
   if (!partId.value) return
   return edit(() => addRepairPart(id.value, partId.value, newQty.value), 'Could not add the part')
 }
-const changeQty = (lineId: string, ev: Event) =>
-  edit(() => setRepairPartQty(id.value, lineId, Number((ev.target as HTMLInputElement).value)), 'Could not change the quantity')
+const saveQty = (lineId: string, qty: number) =>
+  edit(() => setRepairPartQty(id.value, lineId, qty), 'Could not change the quantity', () => { delete qtyDrafts.value[lineId] })
+const changeQty = (lineId: string, ev: Event) => {
+  qtyDrafts.value[lineId] = Number((ev.target as HTMLInputElement).value)
+  return saveQty(lineId, qtyDrafts.value[lineId])
+}
+const qtyOf = (l: { id: string; quantity: number }) => qtyDrafts.value[l.id] ?? l.quantity
 const removePart = (lineId: string) => edit(() => removeRepairPart(id.value, lineId), 'Could not remove the part')
-const changeLabour = (ev: Event) =>
-  edit(() => setLabour(id.value, Number((ev.target as HTMLSelectElement).value)), 'Could not change the labour')
+const saveLabour = (minutes: number) =>
+  edit(() => setLabour(id.value, minutes), 'Could not change the labour', () => { labourDraft.value = null })
+const changeLabour = (ev: Event) => {
+  labourDraft.value = Number((ev.target as HTMLSelectElement).value)
+  return saveLabour(labourDraft.value)
+}
 
 watch(id, load, { immediate: true })
 </script>
@@ -161,6 +208,14 @@ watch(id, load, { immediate: true })
   </section>
   <article v-else-if="repair && bike">
     <h1>Repair {{ repair.number }}</h1>
+    <div v-if="conflict" role="alert" class="conflict" data-testid="conflict-notice">
+      <p><strong>{{ CONFLICT_MESSAGE }}</strong></p>
+      <ul v-if="conflict.length" data-testid="conflict-changes">
+        <li v-for="c in conflict" :key="c">{{ c }}</li>
+      </ul>
+      <p>The page now shows the current repair. What you typed is still in the form; check it and save again.</p>
+      <button type="button" data-testid="conflict-dismiss" @click="conflict = null">Dismiss</button>
+    </div>
     <p data-testid="status">Status: <strong class="badge">{{ statusLabel(repair.status) }}</strong></p>
     <h2>Problem</h2>
     <p data-testid="description">{{ repair.description }}</p>
@@ -218,8 +273,10 @@ watch(id, load, { immediate: true })
           <td>{{ euro(l.unitPriceCents) }}</td>
           <td v-if="locked">{{ l.quantity }}</td>
           <td v-else>
-            <input type="number" min="1" step="1" :value="l.quantity" :disabled="busy" data-testid="part-qty-input"
+            <input type="number" min="1" step="1" :value="qtyOf(l)" :disabled="busy" data-testid="part-qty-input"
               :aria-label="`Quantity of ${l.name}`" @change="changeQty(l.id, $event)" />
+            <button v-if="l.id in qtyDrafts" type="button" :disabled="busy" data-testid="save-qty"
+              :aria-label="`Save quantity of ${l.name}`" @click="saveQty(l.id, qtyDrafts[l.id])">Save</button>
           </td>
           <td data-testid="line-total">{{ euro(l.lineTotalCents) }}</td>
           <td v-if="!locked">
@@ -244,9 +301,11 @@ watch(id, load, { immediate: true })
 
     <p>
       <label v-if="!locked">Labour
-        <select :value="repair.labour.minutes" :disabled="busy" data-testid="labour-minutes" @change="changeLabour">
+        <select :value="labourDraft ?? repair.labour.minutes" :disabled="busy" data-testid="labour-minutes" @change="changeLabour">
           <option v-for="m in labourOptions" :key="m" :value="m">{{ m }} min</option>
         </select>
+        <button v-if="labourDraft !== null" type="button" :disabled="busy" data-testid="save-labour"
+          @click="saveLabour(labourDraft)">Save labour</button>
         at {{ euro(repair.labour.rateCents) }} per hour
       </label>
       <span v-else data-testid="labour-readonly">Labour: {{ repair.labour.minutes }} min at {{ euro(repair.labour.rateCents) }} per hour</span>
@@ -282,6 +341,7 @@ dt { font-weight: 600; }
 dd { margin: 0; }
 .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .error { color: #a00; }
+.conflict { border: 1px solid #b26a00; background: #fff4e0; padding: 0.5rem 1rem; margin-bottom: 1rem; }
 table { border-collapse: collapse; margin-bottom: 1rem; }
 th, td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; }
 .add-part { display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap; margin-bottom: 1rem; }
