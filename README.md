@@ -66,6 +66,29 @@ integer cents. The API starts with 30 seeded parts, five of them low on stock.
 
 Each of these returns the updated repair. Stock is reserved as soon as a part is added: the stock goes down at once, removing a part or lowering its quantity puts exactly that amount back, and setting the repair to `ready` does not touch the stock. Adding or increasing beyond the available stock returns 409 and changes nothing. Cancelling a repair (from any status that may be cancelled, including `ready`) puts all its parts back exactly once; the lines stay on the repair. Parts and labour of a `collected` or `cancelled` repair cannot be changed (409). Every stock change is in the part's stock history with the repair number (for example `R-0001`) as reason.
 
+## Parts page
+
+`/parts` lists the parts (SKU, Name, Price, Stock, Minimum). A part is low on
+stock when `stock <= minimumStock`; low rows show the text "Low stock" with a
+warning symbol, and "Low stock only" filters on them. "Adjust stock" opens a
+dialog (amount, positive or negative, and a required reason) that stays open
+and shows the API's error when the change is refused. The Parts link in the
+navigation shows a badge with the number of low parts.
+
+### Parts CSV import and export
+
+"Import CSV" reads a supplier file with the columns `sku`, `name`, `price`,
+`stock` and `minimum` (header case-insensitive, any order). Comma and semicolon
+separators work, prices may be `12.50` or `12,50`, quoted fields may contain
+separators, quotes and line breaks, and a UTF-8 byte order mark is ignored. Files
+over 1 MB or without a required column are refused. A preview shows each row as
+New, Changed (old → new), Unchanged or Invalid (line number and reason); nothing
+is saved until "Import" is clicked, which saves new and changed rows, skips
+invalid ones and shows the added, changed and skipped counts. "Export CSV" writes
+`parts.csv`; text cells starting with `=`, `+`, `-`, `@` (or tab/CR) get a leading
+`'` so a spreadsheet does not run them as a formula. Values are always shown as
+plain text. Example files for the tests live in `e2e/fixtures`.
+
 ## Customers page
 
 `/customers` lists bikes with their customer, 20 per page, with Previous/Next

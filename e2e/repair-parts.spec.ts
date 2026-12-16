@@ -196,9 +196,10 @@ test('every stock change is in the history with the repair number (AC9)', async 
     [-3, repair.number],
   ])
   expect(repair.number).toMatch(/^R-\d{4}$/)
+  await shot(page, '16-stock-history.png')
 })
 
-test('two repairs racing for the last piece: exactly one gets it (AC10)', async ({ request }) => {
+test('two repairs racing for the last piece: exactly one gets it (AC10)', async ({ page, request }) => {
   const part = await makePart(request, 1)
   const repairs = await Promise.all([makeRepair(request), makeRepair(request), makeRepair(request)])
   const results = await Promise.all(
@@ -206,4 +207,8 @@ test('two repairs racing for the last piece: exactly one gets it (AC10)', async 
   )
   expect(results.map((r) => r.status()).sort()).toEqual([201, 409, 409])
   expect(await stockOf(request, part.id)).toBe(0)
+  const winner = repairs[results.findIndex((r) => r.status() === 201)]
+  await page.goto(`/repairs/${winner.id}`)
+  await expect(page.getByTestId('part-row')).toHaveCount(1)
+  await shot(page, '17-last-piece.png')
 })
