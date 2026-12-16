@@ -37,7 +37,13 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `GET /api/bikes?q=&type=&page=&pageSize=&sort=` – returns `{items, total, page, pageSize}`; `q` is a case-insensitive substring match on brand, model, frame number or customer name; `sort` is one of `brand`, `customer`, `-brand`, `-customer`; `pageSize` defaults to 20 (1 to 100, larger values are rejected with 400)
 - `GET /api/bikes/:id` (customer embedded), `PUT /api/bikes/:id`, `DELETE /api/bikes/:id`
 
-The dev server starts with 12 customers and 25 bikes; tests start with an empty store.
+- `POST /api/repairs` – body `{bikeId, description, mechanicId?}`; 201 with a repair `{id, number, bikeId, description, status, mechanicId, createdAt, updatedAt}` in status `received` (`number` like `R-0001`); 404 for an unknown `bikeId` or `mechanicId`
+- `GET /api/repairs?status=&mechanicId=&bikeId=` – newest first; `status` may be repeated (`?status=received&status=ready`) and must be one of `received`, `diagnosed`, `waiting_for_parts`, `in_repair`, `ready`, `collected`, `cancelled`
+- `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes
+- `PATCH /api/repairs/:id/status` – body `{status}`. Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses
+- `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
+
+The dev server starts with 12 customers, 25 bikes, 3 mechanics and 10 repairs; tests start with an empty store.
 
 ## Build
 
