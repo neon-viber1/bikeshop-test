@@ -114,6 +114,11 @@ func (s *Store) DeletePart(id string) error {
 func (s *Store) AdjustStock(id string, delta int, reason string) (Part, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.adjustStockLocked(id, delta, reason)
+}
+
+// adjustStockLocked is AdjustStock for callers that already hold s.mu.
+func (s *Store) adjustStockLocked(id string, delta int, reason string) (Part, error) {
 	i := s.indexOf(id)
 	if i < 0 {
 		return Part{}, ErrPartNotFound
