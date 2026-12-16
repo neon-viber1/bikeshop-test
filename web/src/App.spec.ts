@@ -22,7 +22,7 @@ describe('App', () => {
     expect(byText['Parts']).toBe('/parts')
   })
 
-  it('renders the Parts placeholder at /parts', async () => {
+  it('renders the Parts page at /parts', async () => {
     const w = await mountAt('/parts')
     expect(w.get('h1').text()).toBe('Parts')
   })

@@ -55,6 +55,15 @@ integer cents. The API starts with 30 seeded parts, five of them low on stock.
 - `POST /api/parts/{id}/stock` with `{delta, reason}` – returns the updated part; a change that would make the stock negative returns 409 and changes nothing
 - `GET /api/parts/{id}/stock-history` – `{delta, reason, at, stockAfter}`, newest first
 
+## Parts page
+
+`/parts` lists the parts (SKU, Name, Price, Stock, Minimum). A part is low on
+stock when `stock <= minimumStock`; low rows show the text "Low stock" with a
+warning symbol, and "Low stock only" filters on them. "Adjust stock" opens a
+dialog (amount, positive or negative, and a required reason) that stays open
+and shows the API's error when the change is refused. The Parts link in the
+navigation shows a badge with the number of low parts.
+
 ## Build
 
 ```
