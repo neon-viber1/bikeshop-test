@@ -2,15 +2,13 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
-
-// Repair is a placeholder filled in by a later story.
-type Repair struct{ ID string }
 
 // Part is a stocked item. Money is stored as whole cents.
 type Part struct {
@@ -28,6 +26,86 @@ type StockChange struct {
 	Reason     string    `json:"reason"`
 	At         time.Time `json:"at"`
 	StockAfter int       `json:"stockAfter"`
+}
+
+// Repair is a repair order for a bike.
+type Repair struct {
+	ID          string    `json:"id"`
+	Number      string    `json:"number"`
+	BikeID      string    `json:"bikeId"`
+	Description string    `json:"description"`
+	Status      string    `json:"status"`
+	MechanicID  string    `json:"mechanicId"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// StatusChange records one status change of a repair.
+type StatusChange struct {
+	From string    `json:"from"`
+	To   string    `json:"to"`
+	At   time.Time `json:"at"`
+}
+
+// RepairWithHistory is a repair with its status history.
+type RepairWithHistory struct {
+	Repair
+	History []StatusChange `json:"history"`
+}
+
+// RepairQuery describes a repair listing request.
+type RepairQuery struct {
+	Statuses   []string
+	MechanicID string
+	BikeID     string
+}
+
+// Mechanic works on repairs.
+type Mechanic struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+const (
+	StatusReceived        = "received"
+	StatusDiagnosed       = "diagnosed"
+	StatusWaitingForParts = "waiting_for_parts"
+	StatusInRepair        = "in_repair"
+	StatusReady           = "ready"
+	StatusCollected       = "collected"
+	StatusCancelled       = "cancelled"
+)
+
+var repairStatuses = []string{StatusReceived, StatusDiagnosed, StatusWaitingForParts, StatusInRepair,
+	StatusReady, StatusCollected, StatusCancelled}
+
+// nextStatuses lists the allowed next statuses; cancelled is added by allowedNext.
+var nextStatuses = map[string][]string{
+	StatusReceived:        {StatusDiagnosed},
+	StatusDiagnosed:       {StatusWaitingForParts, StatusInRepair},
+	StatusWaitingForParts: {StatusInRepair},
+	StatusInRepair:        {StatusWaitingForParts, StatusReady},
+	StatusReady:           {StatusCollected},
+}
+
+// allowedNext returns the statuses a repair in status may move to. It is never nil.
+func allowedNext(status string) []string {
+	out := []string{}
+	if status == StatusCollected || status == StatusCancelled || !contains(repairStatuses, status) {
+		return out
+	}
+	out = append(out, nextStatuses[status]...)
+	return append(out, StatusCancelled)
+}
+
+// TransitionError is returned when a status change is not allowed.
+type TransitionError struct {
+	From, To string
+	Allowed  []string
+}
+
+func (e *TransitionError) Error() string {
+	return fmt.Sprintf("cannot change status from %s to %s", e.From, e.To)
 }
 
 // Customer is a bike shop customer.
@@ -82,6 +160,10 @@ var (
 	ErrFrameInUse = errors.New("frame number already in use")
 	// ErrHasBikes is returned when deleting a customer who still has bikes.
 	ErrHasBikes = errors.New("customer still has bikes")
+	// ErrUnknownBike is returned when a repair refers to a missing bike.
+	ErrUnknownBike = errors.New("unknown bike")
+	// ErrUnknownMechanic is returned when a repair refers to a missing mechanic.
+	ErrUnknownMechanic = errors.New("unknown mechanic")
 )
 
 // Store is the in-memory data store. All access goes through mu.
@@ -92,10 +174,14 @@ type Store struct {
 	frames    map[string]string // normalised frame number -> bike id
 	nextCust  int
 	nextBike  int
-	repairs   []Repair
+	repairs   map[string]Repair
+	histories map[string][]StatusChange
+	mechanics map[string]Mechanic
+	nextRepr  int
 	parts     []Part
 	partSeq   int
 	history   map[string][]StockChange
+	now       func() time.Time
 }
 
 func NewStore() *Store {
@@ -103,9 +189,12 @@ func NewStore() *Store {
 		customers: map[string]Customer{},
 		bikes:     map[string]Bike{},
 		frames:    map[string]string{},
-		repairs:   []Repair{},
+		repairs:   map[string]Repair{},
+		histories: map[string][]StatusChange{},
+		mechanics: map[string]Mechanic{},
 		parts:     []Part{},
 		history:   map[string][]StockChange{},
+		now:       time.Now,
 	}
 }
 
@@ -299,4 +388,108 @@ func (s *Store) ListBikes(q BikeQuery) BikePage {
 		end = total
 	}
 	return BikePage{Items: items[start:end], Total: total, Page: q.Page, PageSize: q.PageSize}
+}
+
+func (s *Store) RepairCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.repairs)
+}
+
+// addMechanic stores a mechanic under a fixed id.
+func (s *Store) addMechanic(m Mechanic) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mechanics[m.ID] = m
+}
+
+func (s *Store) ListMechanics() []Mechanic {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Mechanic, 0, len(s.mechanics))
+	for _, m := range s.mechanics {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return idLess(out[i].ID, out[j].ID) })
+	return out
+}
+
+// CreateRepair stores a new repair in status received.
+func (s *Store) CreateRepair(r Repair) (Repair, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.bikes[r.BikeID]; !ok {
+		return Repair{}, ErrUnknownBike
+	}
+	if r.MechanicID != "" {
+		if _, ok := s.mechanics[r.MechanicID]; !ok {
+			return Repair{}, ErrUnknownMechanic
+		}
+	}
+	s.nextRepr++
+	r.ID = "r" + strconv.Itoa(s.nextRepr)
+	r.Number = fmt.Sprintf("R-%04d", s.nextRepr)
+	r.Status = StatusReceived
+	r.CreatedAt = s.now()
+	r.UpdatedAt = r.CreatedAt
+	s.repairs[r.ID] = r
+	s.histories[r.ID] = []StatusChange{}
+	return r, nil
+}
+
+// UpdateRepairStatus moves a repair along the allowed transitions and records the change.
+func (s *Store) UpdateRepairStatus(id, to string) (Repair, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.repairs[id]
+	if !ok {
+		return Repair{}, ErrNotFound
+	}
+	allowed := allowedNext(r.Status)
+	if !contains(allowed, to) {
+		return r, &TransitionError{From: r.Status, To: to, Allowed: allowed}
+	}
+	at := s.now()
+	s.histories[id] = append(s.histories[id], StatusChange{From: r.Status, To: to, At: at})
+	r.Status = to
+	r.UpdatedAt = at
+	s.repairs[id] = r
+	return r, nil
+}
+
+func (s *Store) GetRepair(id string) (RepairWithHistory, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r, ok := s.repairs[id]
+	if !ok {
+		return RepairWithHistory{}, ErrNotFound
+	}
+	h := append([]StatusChange{}, s.histories[id]...)
+	return RepairWithHistory{Repair: r, History: h}, nil
+}
+
+// ListRepairs filters repairs and returns them newest first.
+func (s *Store) ListRepairs(q RepairQuery) []Repair {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []Repair{}
+	for _, r := range s.repairs {
+		if len(q.Statuses) > 0 && !contains(q.Statuses, r.Status) {
+			continue
+		}
+		if q.MechanicID != "" && r.MechanicID != q.MechanicID {
+			continue
+		}
+		if q.BikeID != "" && r.BikeID != q.BikeID {
+			continue
+		}
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return idLess(out[j].ID, out[i].ID)
+	})
+	return out
 }

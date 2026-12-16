@@ -1,8 +1,11 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
-// SeedStore loads the demo data: 12 customers, 25 bikes and 30 parts.
+// SeedStore loads the demo data: 12 customers, 25 bikes, 3 mechanics, 10 repairs and 30 parts.
 func SeedStore(s *Store) {
 	names := []string{"Anna Kowalski", "Ben Carter", "Chloe Dubois", "Dmitri Ivanov", "Elena Rossi", "Farid Haddad",
 		"Greta Larsen", "Hugo Martin", "Iris Tanaka", "Jonas Weber", "Katya Novak", "Liam O'Brien"}
@@ -35,6 +38,7 @@ func SeedStore(s *Store) {
 			panic(err)
 		}
 	}
+	seedRepairs(s)
 	seedParts(s)
 }
 
@@ -76,5 +80,54 @@ func seedParts(s *Store) {
 	}
 	for _, p := range seed {
 		_, _ = s.CreatePart(p)
+	}
+}
+
+// seedRepairs adds three mechanics and ten repairs spread over all statuses.
+// Each repair is moved along legal transitions so its history is real.
+func seedRepairs(s *Store) {
+	for i, n := range []string{"Sam Visser", "Noor Bakker", "Joris de Vries"} {
+		s.addMechanic(Mechanic{ID: fmt.Sprintf("mech-%d", i+1), Name: n})
+	}
+	// A fixed clock that advances one minute per call keeps ordering deterministic.
+	clock := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	s.now = func() time.Time { clock = clock.Add(time.Minute); return clock }
+	defer func() { s.now = time.Now }()
+
+	paths := map[string][]string{
+		StatusReceived:        {},
+		StatusDiagnosed:       {StatusDiagnosed},
+		StatusWaitingForParts: {StatusDiagnosed, StatusWaitingForParts},
+		StatusInRepair:        {StatusDiagnosed, StatusInRepair},
+		StatusReady:           {StatusDiagnosed, StatusInRepair, StatusReady},
+		StatusCollected:       {StatusDiagnosed, StatusInRepair, StatusReady, StatusCollected},
+		StatusCancelled:       {StatusCancelled},
+	}
+	plan := []struct{ status, desc string }{
+		{StatusCollected, "Replace rear tyre"},
+		{StatusCancelled, "Respray frame"},
+		{StatusReady, "Adjust gears"},
+		{StatusInRepair, "Replace chain and cassette"},
+		{StatusWaitingForParts, "Fit new hydraulic brake set"},
+		{StatusInRepair, "Straighten front wheel"},
+		{StatusDiagnosed, "Check electric motor error"},
+		{StatusDiagnosed, "Fix squeaking bottom bracket"},
+		{StatusReceived, "Annual service"},
+		{StatusReceived, "Fix puncture"},
+	}
+	for i, p := range plan {
+		r, err := s.CreateRepair(Repair{
+			BikeID:      fmt.Sprintf("b%d", i+1),
+			Description: p.desc,
+			MechanicID:  fmt.Sprintf("mech-%d", i%3+1),
+		})
+		if err != nil {
+			panic(err)
+		}
+		for _, to := range paths[p.status] {
+			if _, err := s.UpdateRepairStatus(r.ID, to); err != nil {
+				panic(err)
+			}
+		}
 	}
 }
