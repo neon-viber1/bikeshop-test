@@ -57,6 +57,17 @@ integer cents. The API starts with 30 seeded parts, five of them low on stock.
 - `POST /api/parts/{id}/stock` with `{delta, reason}` – returns the updated part; a change that would make the stock negative returns 409 and changes nothing
 - `GET /api/parts/{id}/stock-history` – `{delta, reason, at, stockAfter}`, newest first
 
+## Customers page
+
+`/customers` lists bikes with their customer, 20 per page, with Previous/Next
+paging, sorting by Customer or Brand, a search box and a type filter. The list
+state is kept in the URL query (`q`, `type`, `sort`, `page`), so reloads, shared
+links and the browser's Back/Forward buttons show the same list.
+
+## Repair order page
+
+`/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history and only the next statuses the API allows (buttons). The Workshop page lists every repair with a link to its page.
+
 ## Build
 
 ```
