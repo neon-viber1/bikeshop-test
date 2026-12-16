@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { COLUMNS, canMove, isBoardStatus, labelOf, type Status } from '../workshop/flow'
+import { formatNumber, t } from '../i18n'
 import {
   getBike, getBikes, getCustomers, getMechanics, getRepairs, patchStatus, MoveError,
   type Bike, type Mechanic, type Repair,
@@ -12,18 +13,39 @@ const mechanics = ref<Mechanic[]>([])
 const bikes = ref<Record<string, Bike>>({})
 const customers = ref<Record<string, string>>({})
 const loading = ref(true)
-const loadError = ref('')
+const loadError = ref(false)
 const filter = ref('all')
 const dragging = ref<Repair | null>(null)
 const pending = ref(new Set<string>())
-const alertMessage = ref('')
-const announcement = ref('')
+// What happened to the last move, kept as data so the text follows the active language.
+interface MoveNote { number: string; to: Status; reason: MoveReason; gone?: string; stayed?: string }
+type MoveReason = { text: string } | { code: 'conflict' | 'unreachable' | 'answered'; status?: number } | { unknown: true }
+const alertNote = ref<MoveNote | null>(null)
+const announceNote = ref<{ kind: 'moved'; number: string; to: Status } | { kind: 'failed'; note: MoveNote } | null>(null)
+
+const reasonText = (r: MoveReason) =>
+  'text' in r ? r.text
+    : 'code' in r ? (r.code === 'conflict' ? t('repair.conflict') : r.code === 'unreachable' ? t('workshop.reason.unreachable') : t('workshop.reason.answered', { status: r.status ?? '' }))
+      : t('workshop.reason.unknown')
+const noteText = (n: MoveNote) => {
+  let text = t('workshop.moveFailed', { number: n.number, to: labelOf(n.to), reason: reasonText(n.reason) })
+  if (n.gone) text += ' ' + t('workshop.leftBoard', { number: n.number, status: labelOf(n.gone).toLowerCase() })
+  return text
+}
+const alertMessage = computed(() => (alertNote.value ? noteText(alertNote.value) : ''))
+const announcement = computed(() => {
+  const a = announceNote.value
+  if (!a) return ''
+  if (a.kind === 'moved') return t('workshop.moved', { number: a.number, to: labelOf(a.to) })
+  const n = a.note
+  return n.gone ? noteText(n) : t('workshop.stayed', { number: n.number, status: labelOf(n.stayed ?? ''), message: noteText(n) })
+})
 
 const BOARD_STATUSES = COLUMNS.map((c) => c.status)
 
 async function load() {
   loading.value = true
-  loadError.value = ''
+  loadError.value = false
   try {
     const [r, m, b, c] = await Promise.all([
       getRepairs(BOARD_STATUSES), getMechanics(), getBikes(), getCustomers(),
@@ -38,7 +60,7 @@ async function load() {
     mechanics.value = m
     repairs.value = r
   } catch (e) {
-    loadError.value = 'The workshop board could not be loaded.'
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -54,14 +76,14 @@ const byStatus = (s: Status) => visible.value.filter((r) => r.status === s)
 
 const bikeName = (r: Repair) => {
   const b = bikes.value[r.bikeId]
-  return b ? `${b.brand} ${b.model}` : 'Unknown bike'
+  return b ? `${b.brand} ${b.model}` : t('workshop.unknownBike')
 }
 const customerName = (r: Repair) => {
   const b = bikes.value[r.bikeId]
-  return (b && customers.value[b.customerId]) || 'Unknown customer'
+  return (b && customers.value[b.customerId]) || t('workshop.unknownCustomer')
 }
 const mechanicName = (r: Repair) =>
-  mechanics.value.find((m) => m.id === r.mechanicId)?.name ?? (r.mechanicId ? 'Unknown mechanic' : 'Unassigned')
+  mechanics.value.find((m) => m.id === r.mechanicId)?.name ?? (r.mechanicId ? t('workshop.unknownMechanic') : t('common.unassigned'))
 
 const dropState = (s: Status) =>
   !dragging.value ? undefined : canMove(dragging.value.status, s) ? 'available' : 'unavailable'
@@ -99,32 +121,33 @@ async function moveRepair(id: string, to: Status, refocus = false) {
   if (!current || pending.value.has(id) || !canMove(current.status, to)) return
   const from = current.status
   pending.value.add(id)
-  alertMessage.value = ''
+  alertNote.value = null
   current.status = to
   if (refocus) focusCard(id)
   try {
     const updated = await patchStatus(id, to)
     const r = repairs.value.find((x) => x.id === id)
     if (r) Object.assign(r, updated)
-    announcement.value = `${current.number} moved to ${labelOf(to)}`
+    announceNote.value = { kind: 'moved', number: current.number, to }
   } catch (e) {
     const r = repairs.value.find((x) => x.id === id)
     // a refused stale move (412) carries the current repair: show where it really is
     const cur = e instanceof MoveError ? e.current : undefined
-    const reason = e instanceof Error ? e.message : 'unknown error'
-    alertMessage.value = `${current.number} could not be moved to ${labelOf(to)}: ${reason}`
+    const reason: MoveReason = e instanceof MoveError && e.code ? { code: e.code, status: e.httpStatus } : e instanceof Error ? { text: e.message } : { unknown: true }
+    const note: MoveNote = { number: current.number, to, reason }
+    alertNote.value = note
     if (cur && !isBoardStatus(cur.status)) {
       // the repair left the board (collected or cancelled elsewhere): remove the card and say so
       repairs.value = repairs.value.filter((x) => x.id !== id)
-      alertMessage.value += ` ${current.number} is now ${labelOf(cur.status).toLowerCase()} and is no longer on the board.`
-      announcement.value = alertMessage.value
+      note.gone = cur.status
+    } else if (r) {
+      r.status = (cur?.status as Status | undefined) ?? from
+      if (cur) { r.mechanicId = cur.mechanicId; r.updatedAt = cur.updatedAt }
+      note.stayed = r.status
     } else {
-      if (r) {
-        r.status = (cur?.status as Status | undefined) ?? from
-        if (cur) { r.mechanicId = cur.mechanicId; r.updatedAt = cur.updatedAt }
-      }
-      announcement.value = `${current.number} stayed in ${labelOf(r?.status ?? from)}. ${alertMessage.value}`
+      note.stayed = from
     }
+    announceNote.value = { kind: 'failed', note }
     if (refocus) focusCard(id)
   } finally {
     pending.value.delete(id)
@@ -133,18 +156,18 @@ async function moveRepair(id: string, to: Status, refocus = false) {
 </script>
 
 <template>
-  <h1>Workshop</h1>
-  <p><RouterLink to="/workshop/check-in">Check in a bike</RouterLink></p>
-  <p v-if="loading">Loading the board…</p>
+  <h1>{{ t('workshop.title') }}</h1>
+  <p><RouterLink to="/workshop/check-in">{{ t('checkin.title') }}</RouterLink></p>
+  <p v-if="loading">{{ t('workshop.loading') }}</p>
   <div v-else-if="loadError" class="load-error" role="alert">
-    {{ loadError }} <button type="button" @click="load">Retry</button>
+    {{ t('workshop.loadError') }} <button type="button" @click="load">{{ t('common.retry') }}</button>
   </div>
   <template v-else>
     <div class="toolbar">
-      <label>Mechanic
-        <select v-model="filter" aria-label="Mechanic" data-testid="mechanic-filter">
-          <option value="all">All</option>
-          <option value="unassigned">Unassigned</option>
+      <label>{{ t('workshop.mechanic') }}
+        <select v-model="filter" :aria-label="t('workshop.mechanic')" data-testid="mechanic-filter">
+          <option value="all">{{ t('workshop.all') }}</option>
+          <option value="unassigned">{{ t('common.unassigned') }}</option>
           <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select>
       </label>
@@ -166,10 +189,10 @@ async function moveRepair(id: string, to: Status, refocus = false) {
         @drop="onDrop($event, col.status)"
       >
         <h2 :id="`h-${col.status}`">
-          {{ col.label }}
-          <span class="count" data-testid="count">{{ byStatus(col.status).length }}</span>
+          {{ labelOf(col.status) }}
+          <span class="count" data-testid="count">{{ formatNumber(byStatus(col.status).length) }}</span>
         </h2>
-        <p v-if="dropState(col.status) === 'unavailable'" class="na">Not available</p>
+        <p v-if="dropState(col.status) === 'unavailable'" class="na">{{ t('workshop.notAvailable') }}</p>
         <ul>
           <li
             v-for="r in byStatus(col.status)"
@@ -184,7 +207,7 @@ async function moveRepair(id: string, to: Status, refocus = false) {
             @dragend="onDragEnd"
           >
             <strong class="number"><RouterLink :to="`/repairs/${r.id}`" draggable="false">{{ r.number }}</RouterLink></strong>
-            <span v-if="r.urgent" class="urgent" data-testid="urgent-badge">⚠ Urgent</span>
+            <span v-if="r.urgent" class="urgent" data-testid="urgent-badge">⚠ {{ t('urgent.badge') }}</span>
             <span class="bike">{{ bikeName(r) }}</span>
             <span class="customer">{{ customerName(r) }}</span>
             <span class="mechanic">{{ mechanicName(r) }}</span>
@@ -193,9 +216,9 @@ async function moveRepair(id: string, to: Status, refocus = false) {
                 v-for="c in COLUMNS.filter((x) => canMove(r.status, x.status))"
                 :key="c.status"
                 type="button"
-                :aria-label="`Move ${r.number} to ${c.label}`"
+                :aria-label="t('workshop.moveLabel', { number: r.number, to: labelOf(c.status) })"
                 @click="moveRepair(r.id, c.status, true)"
-              >Move to {{ c.label }}</button>
+              >{{ t('workshop.moveTo', { to: labelOf(c.status) }) }}</button>
             </span>
           </li>
         </ul>

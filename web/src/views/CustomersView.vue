@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BIKE_TYPES, fetchBikes, fetchCustomers, type Bike, type Customer } from '../api'
+import { bikeTypeLabel, formatNumber, t } from '../i18n'
 import { ariaSort, nextSort, parseQuery, toQuery, type ListState } from '../listQuery'
 
 const route = useRoute()
@@ -85,11 +86,12 @@ function setPage(p: number) {
 }
 
 const range = computed(() => {
-  if (total.value === 0) return '0 of 0'
+  const of = (range: string) => t('customers.range', { range, total: formatNumber(total.value) })
+  if (total.value === 0) return of(formatNumber(0))
   const start = (state.value.page - 1) * pageSize.value + 1
   const end = Math.min(state.value.page * pageSize.value, total.value)
-  if (start > total.value) return `0 of ${total.value}`
-  return `${start}-${end} of ${total.value}`
+  if (start > total.value) return of(formatNumber(0))
+  return of(`${formatNumber(start)}-${formatNumber(end)}`)
 })
 const hasNext = computed(() => state.value.page * pageSize.value < total.value)
 const canPrev = computed(() => state.value.page > 1)
@@ -112,50 +114,50 @@ const arrow = (col: string) => (state.value.sort === col ? '▲' : state.value.s
 </script>
 
 <template>
-  <h1>Customers</h1>
+  <h1>{{ t('customers.title') }}</h1>
 
   <div class="controls">
-    <label>Search
+    <label>{{ t('customers.search') }}
       <input type="search" v-model="searchText" @input="onSearch" />
     </label>
-    <label>Type
+    <label>{{ t('customers.type') }}
       <select :value="state.type" @change="onType">
-        <option value="">All types</option>
-        <option v-for="t in BIKE_TYPES" :key="t" :value="t">{{ t }}</option>
+        <option value="">{{ t('customers.allTypes') }}</option>
+        <option v-for="type in BIKE_TYPES" :key="type" :value="type">{{ bikeTypeLabel(type) }}</option>
       </select>
     </label>
   </div>
 
-  <section v-if="matchingCustomers.length" aria-label="Matching customers" class="matches">
-    <h2>{{ state.customerId ? 'Selected customer' : 'Matching customers' }}</h2>
+  <section v-if="matchingCustomers.length" :aria-label="t('customers.matching')" class="matches">
+    <h2>{{ state.customerId ? t('customers.selected') : t('customers.matching') }}</h2>
     <ul>
       <li v-for="c in matchingCustomers" :key="c.id" data-testid="matching-customer">
         <strong>{{ c.name }}</strong> · {{ c.phone }}<template v-if="c.email"> · {{ c.email }}</template>
       </li>
     </ul>
-    <p v-if="state.customerId">Showing only this customer's bikes.
-      <button type="button" @click="go({ ...state, customerId: '', page: 1 })">Show all matches</button></p>
+    <p v-if="state.customerId">{{ t('customers.onlyThis') }}
+      <button type="button" @click="go({ ...state, customerId: '', page: 1 })">{{ t('customers.showAll') }}</button></p>
   </section>
 
-  <p v-if="status === 'loading'" role="status">Loading…</p>
+  <p v-if="status === 'loading'" role="status">{{ t('common.loading') }}</p>
   <div v-else-if="status === 'error'" role="alert" class="error">
-    <p>Could not load bikes</p>
-    <button type="button" @click="load">Retry</button>
+    <p>{{ t('customers.loadError') }}</p>
+    <button type="button" @click="load">{{ t('common.retry') }}</button>
   </div>
-  <p v-else-if="status === 'empty'" role="status">No bikes found</p>
+  <p v-else-if="status === 'empty'" role="status">{{ t('customers.empty') }}</p>
 
   <table v-if="status === 'ready'">
     <thead>
       <tr>
         <th scope="col" :aria-sort="ariaSort(state.sort, 'customer')">
-          <button type="button" @click="sortBy('customer')">Customer <span aria-hidden="true">{{ arrow('customer') }}</span></button>
+          <button type="button" @click="sortBy('customer')">{{ t('customers.col.customer') }} <span aria-hidden="true">{{ arrow('customer') }}</span></button>
         </th>
-        <th scope="col">Phone</th>
+        <th scope="col">{{ t('customers.col.phone') }}</th>
         <th scope="col" :aria-sort="ariaSort(state.sort, 'brand')">
-          <button type="button" @click="sortBy('brand')">Brand <span aria-hidden="true">{{ arrow('brand') }}</span></button>
+          <button type="button" @click="sortBy('brand')">{{ t('customers.col.brand') }} <span aria-hidden="true">{{ arrow('brand') }}</span></button>
         </th>
-        <th scope="col">Model</th>
-        <th scope="col">Type</th>
+        <th scope="col">{{ t('customers.col.model') }}</th>
+        <th scope="col">{{ t('customers.col.type') }}</th>
       </tr>
     </thead>
     <tbody>
@@ -164,15 +166,15 @@ const arrow = (col: string) => (state.value.sort === col ? '▲' : state.value.s
         <td>{{ customers[b.customerId]?.phone ?? '' }}</td>
         <td>{{ b.brand }}</td>
         <td>{{ b.model }}</td>
-        <td>{{ b.type }}</td>
+        <td>{{ bikeTypeLabel(b.type) }}</td>
       </tr>
     </tbody>
   </table>
 
   <div class="pager">
-    <button type="button" :disabled="!canPrev" @click="setPage(state.page - 1)">Previous</button>
+    <button type="button" :disabled="!canPrev" @click="setPage(state.page - 1)">{{ t('common.previous') }}</button>
     <span data-testid="range" aria-live="polite">{{ status === 'error' ? '' : range }}</span>
-    <button type="button" :disabled="!hasNext" @click="setPage(state.page + 1)">Next</button>
+    <button type="button" :disabled="!hasNext" @click="setPage(state.page + 1)">{{ t('common.next') }}</button>
   </div>
 </template>
 

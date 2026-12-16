@@ -1,3 +1,5 @@
+import { t, type MessageKey } from './i18n'
+
 export type RepairStatus =
   | 'received'
   | 'diagnosed'
@@ -7,18 +9,11 @@ export type RepairStatus =
   | 'collected'
   | 'cancelled'
 
-export const statusLabels: Record<string, string> = {
-  received: 'Received',
-  diagnosed: 'Diagnosed',
-  waiting_for_parts: 'Waiting for parts',
-  in_repair: 'In repair',
-  ready: 'Ready',
-  collected: 'Collected',
-  cancelled: 'Cancelled',
-}
+export const STATUSES: RepairStatus[] = ['received', 'diagnosed', 'waiting_for_parts', 'in_repair', 'ready', 'collected', 'cancelled']
 
+/** The status in the active language; an unknown status is shown as it is. */
 export function statusLabel(status: string): string {
-  return statusLabels[status] ?? status
+  return (STATUSES as string[]).includes(status) ? t(`status.${status}` as MessageKey) : status
 }
 
 const next: Record<string, string[]> = {
@@ -39,5 +34,5 @@ export function nextStatuses(status: string): string[] {
 }
 
 export function actionLabel(status: string): string {
-  return status === 'cancelled' ? 'Cancel repair' : `Mark as ${statusLabel(status)}`
+  return status === 'cancelled' ? t('repair.action.cancel') : t('repair.action.markAs', { status: statusLabel(status) })
 }

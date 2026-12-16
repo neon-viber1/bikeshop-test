@@ -157,6 +157,17 @@ When a change is refused because someone else changed the repair first (412), th
 
 The header of every page has a "Search everything" box. Type at least 2 characters to find repairs, bikes and customers (by name, phone, email, brand, model, frame number, repair number or problem text). Press `/` anywhere to focus it, use ArrowUp/ArrowDown to pick a result, Enter to open it and Escape to clear it. A repair opens `/repairs/:id`; a bike or customer opens `/customers` filtered by its frame number or name.
 
+## Languages
+
+The navigation bar has an NL / EN switch (the customer's quote page, which has no navigation bar, has the same switch in a thin bar). It changes every text, date, number and amount at once, without a page reload, and the choice is kept in `localStorage` under the key `locale`.
+
+- First visit: a browser language that starts with `nl` (`nl`, `nl-NL`, `nl-BE`) gives Dutch; anything else gives English. A stored choice always wins.
+- `<html lang>` and the page title follow the active language.
+- Money, numbers and dates go through `Intl` for the active language (`nl-NL` and `en-GB`): 123450 cents is `€ 1.234,50` in Dutch and `€1,234.50` in English. Use `formatMoney`, `formatNumber`, `formatDate` and `formatDateTime` from `web/src/i18n`, never hand-made formats.
+- Texts live in `web/src/i18n/messages/en.ts` and `nl.ts` as flat dotted keys. Add a key to `en.ts` first; `nl.ts` is typed from it, so the build fails until the Dutch text exists. `web/src/i18n/i18n.spec.ts` also fails for a key (or `{placeholder}`) that exists in only one language, and `web/src/i18n/sources.spec.ts` fails for plain text in a `.vue` template. Use `t('key', { name })` in components.
+- Texts that the API returns (error messages) are shown as returned. Status values, bike types and quote states are translated by the client.
+- The CSV file format does not depend on the language: headers stay `sku,name,price,stock,minimum`, and prices `12.50` and `12,50` are read in both languages.
+
 ## Build
 
 ```

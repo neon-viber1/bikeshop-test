@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { t } from '../i18n'
 import {
   ApiError, getPlanning, listRepairs, planRepair,
   type PlanningCell, type PlanningWeek, type Repair,
@@ -46,7 +47,7 @@ async function load() {
     if (!mechanicId.value && w.mechanics.length) mechanicId.value = w.mechanics[0].id
   } catch (e) {
     if (my !== loadSeq) return
-    loadError.value = e instanceof ApiError && e.status === 400 ? 'That week is not a valid date.' : 'The planning could not be loaded.'
+    loadError.value = e instanceof ApiError && e.status === 400 ? t('planning.badWeek') : t('planning.loadFailed')
   } finally {
     if (my === loadSeq) loading.value = false
   }
@@ -88,7 +89,7 @@ const hrs = (n: number) => String(Math.round(n * 100) / 100)
 function cellOf(mid: string, d: string): PlanningCell | undefined {
   return week.value?.mechanics.find((m) => m.id === mid)?.days.find((c) => c.date === d)
 }
-const repairLabel = (r: Repair) => `${r.number} – ${r.description}${r.urgent ? ' (Urgent)' : ''}`
+const repairLabel = (r: Repair) => `${r.number} – ${r.description}${r.urgent ? ` (${t('urgent.badge')})` : ''}`
 
 function planHere(mid: string, d: string) {
   mechanicId.value = mid
@@ -99,21 +100,21 @@ async function submit() {
   error.value = ''
   notice.value = ''
   const h = Number(hours.value.replace(',', '.'))
-  if (!repairId.value) { error.value = 'Choose a repair to plan.'; return }
-  if (!mechanicId.value || !date.value) { error.value = 'Choose a mechanic and a day.'; return }
-  if (!hours.value.trim() || !Number.isFinite(h) || h <= 0) { error.value = 'Enter the estimated hours, for example 2 or 1.5.'; return }
+  if (!repairId.value) { error.value = t('planning.errNoRepair'); return }
+  if (!mechanicId.value || !date.value) { error.value = t('planning.errNoSlot'); return }
+  if (!hours.value.trim() || !Number.isFinite(h) || h <= 0) { error.value = t('planning.errHours'); return }
   if (busy.value) return
   busy.value = true
   try {
     const r = await planRepair(repairId.value, mechanicId.value, date.value, h)
     const mech = week.value?.mechanics.find((m) => m.id === mechanicId.value)?.name ?? mechanicId.value
-    notice.value = `${r.number} is planned on ${mech}, ${date.value}, ${hrs(h)} h.`
+    notice.value = t('planning.planned', { number: r.number, mechanic: mech, date: date.value, hours: hrs(h) })
     hours.value = ''
     repairId.value = ''
   } catch (e) {
     error.value = e instanceof ApiError && e.status === 412
-      ? 'This repair was changed by someone else. Your change was not saved; try again.'
-      : e instanceof Error ? e.message : 'The repair could not be planned.'
+      ? t('planning.conflict')
+      : e instanceof Error ? e.message : t('planning.planFailed')
   } finally {
     busy.value = false
   }
@@ -122,48 +123,48 @@ async function submit() {
 </script>
 
 <template>
-  <h1>Planning</h1>
-  <div class="weeknav" role="group" aria-label="Week">
-    <button type="button" data-testid="week-prev" @click="prevWeek">Previous week</button>
-    <button type="button" data-testid="week-today" @click="thisWeek">This week</button>
-    <button type="button" data-testid="week-next" @click="nextWeek">Next week</button>
-    <span v-if="week" data-testid="week-label">Week of {{ week.weekStart }}</span>
+  <h1>{{ t('planning.title') }}</h1>
+  <div class="weeknav" role="group" :aria-label="t('planning.weekGroup')">
+    <button type="button" data-testid="week-prev" @click="prevWeek">{{ t('planning.prev') }}</button>
+    <button type="button" data-testid="week-today" @click="thisWeek">{{ t('planning.today') }}</button>
+    <button type="button" data-testid="week-next" @click="nextWeek">{{ t('planning.next') }}</button>
+    <span v-if="week" data-testid="week-label">{{ t('planning.weekOf', { date: week.weekStart }) }}</span>
   </div>
 
-  <p v-if="loading && !week">Loading the planning…</p>
-  <div v-else-if="loadError" role="alert" class="err-box">{{ loadError }} <button type="button" @click="load">Retry</button></div>
+  <p v-if="loading && !week">{{ t('planning.loading') }}</p>
+  <div v-else-if="loadError" role="alert" class="err-box">{{ loadError }} <button type="button" @click="load">{{ t('common.retry') }}</button></div>
   <template v-else-if="week">
     <form class="plan-form" data-testid="plan-form" @submit.prevent="submit">
-      <h2>Plan a repair</h2>
-      <label>Repair
+      <h2>{{ t('planning.planARepair') }}</h2>
+      <label>{{ t('planning.repair') }}
         <select v-model="repairId" data-testid="plan-repair-select">
-          <option value="">Choose a repair</option>
+          <option value="">{{ t('planning.chooseRepair') }}</option>
           <option v-for="r in repairs" :key="r.id" :value="r.id">{{ repairLabel(r) }}</option>
         </select>
       </label>
-      <label>Mechanic
+      <label>{{ t('planning.mechanic') }}
         <select v-model="mechanicId" data-testid="plan-mechanic">
           <option v-for="m in week.mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select>
       </label>
-      <label>Day
+      <label>{{ t('planning.day') }}
         <select v-model="date" data-testid="plan-day">
           <option v-for="d in openDays" :key="d.date" :value="d.date">{{ dayLabel(d) }}</option>
         </select>
       </label>
-      <label>Hours
+      <label>{{ t('planning.hours') }}
         <input v-model="hours" type="text" inputmode="decimal" size="4" data-testid="plan-hours" />
       </label>
-      <button type="submit" data-testid="plan-submit" :disabled="busy">Plan</button>
+      <button type="submit" data-testid="plan-submit" :disabled="busy">{{ t('planning.plan') }}</button>
     </form>
     <p v-if="error" role="alert" class="err-box" data-testid="planning-error">{{ error }}</p>
     <p v-if="notice" role="status" class="ok-box" data-testid="planning-notice">{{ notice }}</p>
 
     <table class="grid" data-testid="planning-grid">
-      <caption class="sr-only">Planning per mechanic and day</caption>
+      <caption class="sr-only">{{ t('planning.caption') }}</caption>
       <thead>
         <tr>
-          <th scope="col">Mechanic</th>
+          <th scope="col">{{ t('planning.mechanic') }}</th>
           <th v-for="d in week.days" :key="d.date" scope="col" :data-testid="`planning-day-${d.date}`">
             {{ d.weekday }}<br /><small>{{ d.date }}</small>
           </th>
@@ -179,22 +180,22 @@ async function submit() {
             :data-testid="`planning-cell-${m.id}-${d.date}`"
           >
             <template v-if="!d.open">
-              <strong>Closed</strong>
+              <strong>{{ t('planning.closed') }}</strong>
               <small class="reason">{{ d.closedReason }}</small>
             </template>
             <template v-else-if="cellOf(m.id, d.date)">
-              <span class="hours" data-testid="cell-hours">{{ hrs(cellOf(m.id, d.date)!.plannedHours) }} / {{ CAPACITY }} h</span>
+              <span class="hours" data-testid="cell-hours">{{ t('planning.load', { planned: hrs(cellOf(m.id, d.date)!.plannedHours), capacity: CAPACITY }) }}</span>
               <strong v-if="cellOf(m.id, d.date)!.overBooked" class="over-text" data-testid="cell-over">
-                ⚠ Over-booked: {{ hrs(cellOf(m.id, d.date)!.plannedHours) }} h planned
+                ⚠ {{ t('planning.overBooked', { hours: hrs(cellOf(m.id, d.date)!.plannedHours) }) }}
               </strong>
               <ul>
                 <li v-for="e in cellOf(m.id, d.date)!.entries" :key="e.repairId" data-testid="cell-entry">
                   <router-link :to="`/repairs/${e.repairId}`">{{ e.number }}</router-link>
-                  {{ hrs(e.hours) }} h
-                  <span v-if="e.urgent" class="urgent" data-testid="urgent-badge">⚠ Urgent</span>
+                  {{ t('planning.hoursUnit', { hours: hrs(e.hours) }) }}
+                  <span v-if="e.urgent" class="urgent" data-testid="urgent-badge">⚠ {{ t('urgent.badge') }}</span>
                 </li>
               </ul>
-              <button type="button" class="here" :aria-label="`Plan on ${m.name}, ${d.date}`" @click="planHere(m.id, d.date)">Plan here</button>
+              <button type="button" class="here" :aria-label="t('planning.planOn', { mechanic: m.name, date: d.date })" @click="planHere(m.id, d.date)">{{ t('planning.planHere') }}</button>
             </template>
           </td>
         </tr>

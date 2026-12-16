@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { adjustStock, formatPrice, isLow, type Part } from './parts'
+import { locale } from './i18n'
 import AdjustStockDialog from './components/AdjustStockDialog.vue'
 
 describe('formatPrice', () => {
-  it('formats cents as euros', () => {
-    expect(formatPrice(1250)).toBe('€ 12,50')
-    expect(formatPrice(0)).toBe('€ 0,00')
-    expect(formatPrice(99)).toBe('€ 0,99')
-    expect(formatPrice(249900)).toBe('€ 2.499,00')
+  it('formats cents as euros in the active language', () => {
+    expect(formatPrice(1250)).toBe('€12.50')
+    expect(formatPrice(0)).toBe('€0.00')
+    expect(formatPrice(99)).toBe('€0.99')
+    expect(formatPrice(249900)).toBe('€2,499.00')
+    locale.value = 'nl'
+    expect(formatPrice(1250).replace(/\s/g, ' ')).toBe('€ 12,50')
+    expect(formatPrice(249900).replace(/\s/g, ' ')).toBe('€ 2.499,00')
+    locale.value = 'en'
   })
 })
 

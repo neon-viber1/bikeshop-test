@@ -56,7 +56,13 @@ export const getBike = (id: string) => getJSON<Bike>(`/api/bikes/${id}`)
 export const CONFLICT_MESSAGE = 'This repair was changed by someone else. Your change was not saved.'
 
 export class MoveError extends Error {
-  constructor(message: string, public current?: Omit<Repair, 'status'> & { status: string }) { super(message) }
+  /** `code` says which client-made message this is, so the board can word it in the active language. */
+  constructor(
+    message: string,
+    public current?: Omit<Repair, 'status'> & { status: string },
+    public code?: 'conflict' | 'unreachable' | 'answered',
+    public httpStatus?: number,
+  ) { super(message) }
 }
 
 export async function patchStatus(id: string, status: Status): Promise<Repair> {
@@ -69,14 +75,14 @@ export async function patchStatus(id: string, status: Status): Promise<Repair> {
       body: JSON.stringify({ status }),
     })
   } catch {
-    throw new MoveError('the server could not be reached')
+    throw new MoveError('the server could not be reached', undefined, 'unreachable')
   }
   remember(id, res)
   let body: any = null
   try { body = await res.json() } catch { /* no body */ }
-  if (res.status === 412) throw new MoveError(CONFLICT_MESSAGE, body ?? undefined)
+  if (res.status === 412) throw new MoveError(CONFLICT_MESSAGE, body ?? undefined, 'conflict')
   if (!res.ok) {
-    throw new MoveError(typeof body?.error === 'string' ? body.error : `the server answered ${res.status}`)
+    throw new MoveError(typeof body?.error === 'string' ? body.error : `the server answered ${res.status}`, undefined, typeof body?.error === 'string' ? undefined : 'answered', res.status)
   }
   return body
 }

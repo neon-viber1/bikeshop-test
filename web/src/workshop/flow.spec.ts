@@ -26,6 +26,6 @@ describe('labelOf', () => {
     expect(labelOf('in_repair')).toBe('In repair')
     expect(labelOf('cancelled')).toBe('Cancelled')
     expect(labelOf('waiting_for_parts')).toBe('Waiting for parts')
-    expect(labelOf('something_else')).toBe('Something else')
+    expect(labelOf('something_else')).toBe('something_else')
   })
 })

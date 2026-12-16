@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { search, type SearchResult } from '../api'
 import { statusLabel } from '../repairStatus'
+import { t } from '../i18n'
 
 const MIN_CHARS = 2
 const DEBOUNCE_MS = 150
 
-interface Option { id: string; group: string; text: string; context: string; to: RouteLocationRaw }
+type Group = 'repairs' | 'bikes' | 'customers'
+interface Option { id: string; group: Group; text: string; context: string; to: RouteLocationRaw }
 
 const router = useRouter()
 const root = ref<HTMLElement | null>(null)
@@ -30,24 +32,24 @@ const options = computed<Option[]>(() => {
   if (!r) return []
   return [
     ...r.repairs.map((x) => ({
-      id: `gs-r-${x.id}`, group: 'Repairs', text: x.number,
+      id: `gs-r-${x.id}`, group: 'repairs' as Group, text: x.number,
       context: [x.description, statusLabel(x.status), `${x.bike.brand} ${x.bike.model}`, x.customer.name].join(' · '),
       to: `/repairs/${x.id}`,
     })),
     ...r.bikes.map((x) => ({
-      id: `gs-b-${x.id}`, group: 'Bikes', text: `${x.brand} ${x.model}`,
+      id: `gs-b-${x.id}`, group: 'bikes' as Group, text: `${x.brand} ${x.model}`,
       context: [x.frameNumber, x.customer.name].join(' · '),
       to: { path: '/customers', query: { q: x.frameNumber } },
     })),
     ...r.customers.map((x) => ({
-      id: `gs-c-${x.id}`, group: 'Customers', text: x.name,
+      id: `gs-c-${x.id}`, group: 'customers' as Group, text: x.name,
       context: [x.phone, x.email].filter(Boolean).join(' · '),
       to: { path: '/customers', query: { q: x.name, customerId: x.id } },
     })),
   ]
 })
 const groups = computed(() =>
-  ['Repairs', 'Bikes', 'Customers']
+  (['repairs', 'bikes', 'customers'] as Group[])
     .map((g) => ({ name: g, items: options.value.filter((o) => o.group === g) }))
     .filter((g) => g.items.length),
 )
@@ -159,27 +161,27 @@ onBeforeUnmount(() => {
       v-model="text"
       type="text"
       role="combobox"
-      aria-label="Search everything"
+      :aria-label="t('search.label')"
       aria-autocomplete="list"
       aria-controls="gs-listbox"
       :aria-expanded="showPanel && state === 'ready' && options.length > 0"
       :aria-activedescendant="activeId"
-      placeholder="Customer, bike, frame no. or repair…"
+      :placeholder="t('search.placeholder')"
       autocomplete="off"
       @input="onInput"
       @focus="open = state !== 'idle'"
       @keydown="onKeydown"
     />
     <div v-if="showPanel" class="gs-panel">
-      <p v-if="state === 'loading'" role="status" class="gs-note">Loading…</p>
+      <p v-if="state === 'loading'" role="status" class="gs-note">{{ t('common.loading') }}</p>
       <div v-else-if="state === 'error'" role="alert" class="gs-note">
-        Search failed.
-        <button type="button" @click="run">Retry</button>
+        {{ t('search.failed') }}
+        <button type="button" @click="run">{{ t('common.retry') }}</button>
       </div>
-      <p v-else-if="!options.length" role="status" class="gs-note">No results for “{{ asked }}”</p>
-      <ul v-else id="gs-listbox" role="listbox" aria-label="Search results" class="gs-list">
+      <p v-else-if="!options.length" role="status" class="gs-note">{{ t('search.none', { query: asked }) }}</p>
+      <ul v-else id="gs-listbox" role="listbox" :aria-label="t('search.results')" class="gs-list">
         <template v-for="g in groups" :key="g.name">
-          <li role="presentation" class="gs-group">{{ g.name }}</li>
+          <li role="presentation" class="gs-group">{{ t(`search.group.${g.name}`) }}</li>
           <li
             v-for="o in g.items"
             :id="o.id"
