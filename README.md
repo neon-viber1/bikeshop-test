@@ -4,7 +4,7 @@ Bicycle repair workshop: customers, repairs and parts (test project)
 ## Layout
 
 - `api/` – Go API (standard library `net/http`, in-memory store), port 3001
-- `web/` – Vue 3 + TypeScript + Vite + Vue Router, port 5173 (proxies `/api` to the API)
+- `web/` – Vue 3 + TypeScript + Vite + Vue Router, port 5173 (proxies `/api` to the API); pages include the mechanic's phone view `/my-day`
 - `e2e/` – Playwright end-to-end tests
 
 ## Prerequisites
@@ -115,6 +115,12 @@ links and the browser's Back/Forward buttons show the same list.
 ## Workshop board
 
 `/workshop` shows the open repairs (everything except collected and cancelled) in the columns Received, Diagnosed, Waiting for parts, In repair and Ready, each with a count. It relies on the repairs, bikes, customers and mechanics API endpoints and only offers the moves the status flow allows. A card can be dragged to an allowed column, or moved with the keyboard: Tab to a card, then to its "Move to ..." button and press Enter or Space. Moves are applied at once and reverted with an error message when the API refuses or fails; results are announced in a polite live region. The Mechanic filter (All, Unassigned, each mechanic) narrows the board.
+
+## My day
+
+`/my-day` is a phone view for a mechanic (designed for a 390 by 844 screen). Pick yourself in the Mechanic select; the choice is kept in `localStorage` (`myDayMechanic`) and in the URL (`?mechanic=mech-2`, which wins over the stored choice). The page lists only that mechanic's open repairs (received, diagnosed, waiting for parts, in repair, ready): in repair first, then diagnosed, received, waiting for parts and ready, oldest first within a status. Each card shows the repair number (a link to `/repairs/:id`), the bike, the problem and the status, with one large button that moves the repair forward: Received → "Mark as Diagnosed", Diagnosed and Waiting for parts → "Mark as In repair", In repair → "Mark as Ready", Ready → "Mark as Collected". Cancelling and "Waiting for parts" stay on the repair order page.
+
+A tap reads the repair again, sends `PATCH /api/repairs/:id/status` with the `If-Match` ETag of that read and updates the card only with what the server confirmed. A stale card or a 412 shows "This repair was changed by someone else. Your change was not saved." with the current status; a 409 (for example the approval rule: a total above 100.00 euro including VAT needs an approved quote before `in_repair`) or a network error shows the message on that card and leaves it unchanged. Buttons, links and the select are at least 44 by 44 px, the next-step button is at least 48 px high and text is at least 16 px.
 
 ## Repair order page
 
