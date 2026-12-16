@@ -212,3 +212,13 @@ test('two repairs racing for the last piece: exactly one gets it (AC10)', async 
   await expect(page.getByTestId('part-row')).toHaveCount(1)
   await shot(page, '17-last-piece.png')
 })
+
+test('a failing parts list does not break the repair page (AC1)', async ({ page, request }) => {
+  const repair = await makeRepair(request)
+  await page.route('**/api/parts', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"parts down"}' }))
+  await page.goto(`/repairs/${repair.id}`)
+  await expect(page.getByText(repair.number).first()).toBeVisible()
+  await expect(page.getByTestId('parts-list-error')).toContainText('parts down')
+  await expect(page.getByRole('button', { name: 'Cancel repair' })).toBeVisible()
+  await shot(page, '18-parts-list-failed.png')
+})

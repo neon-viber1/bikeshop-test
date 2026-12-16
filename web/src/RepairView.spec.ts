@@ -20,9 +20,9 @@ const json = (body: unknown, status = 200) =>
 
 const stock = [{ id: 'part-1', sku: 'BP-1', name: 'Brake pad', priceCents: 1250, stock: 5, minimumStock: 1 }]
 
-async function open(handler: (url: string, init?: RequestInit) => Promise<Response>) {
+async function open(handler: (url: string, init?: RequestInit) => Promise<Response>, partsFail = false) {
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) =>
-    url === '/api/parts' ? json(stock) : handler(url, init)))
+    url === '/api/parts' ? (partsFail ? json({ error: 'parts down' }, 500) : json(stock)) : handler(url, init)))
   const router = makeRouter(createMemoryHistory())
   router.push('/repairs/r1')
   await router.isReady()
@@ -112,6 +112,15 @@ describe('RepairView', () => {
       expect(w.text()).not.toContain('Remove')
       expect(w.get('[data-testid="part-row"]').text()).toContain('Brake pad')
       expect(w.get('[data-testid="running-total"]').text()).toBe('€70.00')
+    })
+
+    it('still shows the repair when the parts list fails to load', async () => {
+      const w = await open(route(withLines('in_repair')), true)
+      expect(w.text()).toContain('R-0001')
+      expect(w.text()).toContain('Mark as')
+      expect(w.get('[data-testid="part-row"]').text()).toContain('Brake pad')
+      expect(w.get('[data-testid="parts-list-error"]').text()).toContain('parts down')
+      expect(w.find('[data-testid="loading-error"]').exists()).toBe(false)
     })
 
     it('shows the 409 stock message and keeps the lines', async () => {

@@ -16,6 +16,7 @@ const parts = ref<Part[]>([])
 const partId = ref('')
 const newQty = ref(1)
 const partsError = ref('')
+const partsListError = ref('')
 const loading = ref(true)
 const notFound = ref(false)
 const loadError = ref('')
@@ -33,6 +34,18 @@ const labourOptions = Array.from({ length: 33 }, (_, i) => i * 15)
 const euro = (cents: number) => '€' + (cents / 100).toFixed(2)
 const fmt = (iso: string) => new Date(iso).toLocaleString()
 
+// The part list only feeds the add-part form, so a failure must not take the whole page down.
+async function fetchParts() {
+  try {
+    const p = await listParts()
+    partsListError.value = ''
+    return p
+  } catch (e) {
+    partsListError.value = e instanceof Error ? e.message : 'Could not load the parts list'
+    return null
+  }
+}
+
 async function load() {
   const my = ++seq
   loading.value = true
@@ -40,17 +53,18 @@ async function load() {
   loadError.value = ''
   actionError.value = ''
   partsError.value = ''
+  partsListError.value = ''
   repair.value = null
   bike.value = null
   try {
     const r = await getRepair(id.value)
-    const [b, m, p] = await Promise.all([getBike(r.bikeId), listMechanics(), listParts()])
+    const [b, m, p] = await Promise.all([getBike(r.bikeId), listMechanics(), fetchParts()])
     if (my !== seq) return
     repair.value = r
     bike.value = b
     mechanics.value = m
-    parts.value = p
-    partId.value = p[0]?.id ?? ''
+    parts.value = p ?? []
+    partId.value = parts.value[0]?.id ?? ''
   } catch (e) {
     if (my !== seq) return
     if (e instanceof ApiError && e.status === 404) notFound.value = true
@@ -93,8 +107,8 @@ async function edit(fn: () => Promise<unknown>, failure: string) {
   }
   try {
     const my = seq
-    const [r, p] = await Promise.all([getRepair(id.value), listParts()])
-    if (my === seq) { repair.value = r; parts.value = p }
+    const [r, p] = await Promise.all([getRepair(id.value), fetchParts()])
+    if (my === seq) { repair.value = r; if (p) parts.value = p }
   } catch { /* keep current view */ }
   busy.value = false
 }
@@ -192,6 +206,7 @@ watch(id, load, { immediate: true })
       </tbody>
     </table>
 
+    <p v-if="partsListError && !locked" role="alert" class="error" data-testid="parts-list-error">Could not load the parts list: {{ partsListError }}</p>
     <form v-if="!locked" class="add-part" @submit.prevent="addPart">
       <label>Part
         <select v-model="partId" data-testid="part-select" :disabled="busy">
