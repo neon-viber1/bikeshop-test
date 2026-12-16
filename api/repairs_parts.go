@@ -37,6 +37,10 @@ func (s *Store) withLines(r RepairWithHistory) RepairWithHistory {
 	m := s.labour[r.ID]
 	r.Labour = Labour{Minutes: m, RateCents: labourRateCents, TotalCents: labourCents(m)}
 	r.Totals = Totals{PartsCents: parts, LabourCents: r.Labour.TotalCents, TotalCents: parts + r.Labour.TotalCents}
+	if q := s.quotes[s.latestQuote[r.ID]]; q != nil {
+		qi := s.quoteInfo(q)
+		r.Quote = &qi
+	}
 	return r
 }
 

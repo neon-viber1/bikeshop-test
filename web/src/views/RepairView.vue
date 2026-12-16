@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
-  ApiError, addRepairPart, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
+  ApiError, addRepairPart, createQuote, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
   setLabour, setRepairPartQty,
   type BikeWithCustomer, type Mechanic, type Part, type RepairWithHistory,
 } from '../api'
@@ -22,6 +22,7 @@ const notFound = ref(false)
 const loadError = ref('')
 const actionError = ref('')
 const busy = ref(false)
+const quoteError = ref('')
 let seq = 0
 
 const id = computed(() => String(route.params.id))
@@ -110,6 +111,28 @@ async function edit(fn: () => Promise<unknown>, failure: string) {
     const [r, p] = await Promise.all([getRepair(id.value), fetchParts()])
     if (my === seq) { repair.value = r; if (p) parts.value = p }
   } catch { /* keep current view */ }
+  busy.value = false
+}
+
+const quote = computed(() => repair.value?.quote ?? null)
+const quoteState = computed(() => {
+  const q = quote.value
+  if (!q) return ''
+  if (q.status === 'declined') return 'declined'
+  if (!q.current) return 'outdated'
+  return q.status
+})
+const quoteLink = computed(() => (quote.value ? `${window.location.origin}${quote.value.path}` : ''))
+async function makeQuote() {
+  if (busy.value) return
+  busy.value = true
+  quoteError.value = ''
+  try {
+    await createQuote(id.value)
+  } catch (e) {
+    quoteError.value = e instanceof Error ? e.message : 'Could not create the quote'
+  }
+  try { await refresh() } catch { /* keep current view */ }
   busy.value = false
 }
 
@@ -231,6 +254,24 @@ watch(id, load, { immediate: true })
     </p>
     <p><strong>Total: <span data-testid="running-total">{{ euro(repair.totals.totalCents) }}</span></strong>
       (parts {{ euro(repair.totals.partsCents) }} + labour {{ euro(repair.totals.labourCents) }})</p>
+
+    <h2>Quote</h2>
+    <p v-if="quoteError" role="alert" class="error" data-testid="quote-error">{{ quoteError }}</p>
+    <p v-if="!quote">No quote yet. Repairs above €100.00 incl. VAT need an approved quote before they can go to In repair.</p>
+    <div v-else data-testid="quote-section">
+      <p data-testid="quote-status">Status: <strong>{{ quoteState }}</strong>
+        <span v-if="quoteState === 'outdated'"> (the repair changed after the quote was made; make a new quote)</span></p>
+      <dl>
+        <dt>Subtotal</dt><dd data-testid="quote-subtotal">{{ euro(quote.subtotalCents) }}</dd>
+        <dt>VAT 21%</dt><dd data-testid="quote-vat">{{ euro(quote.vatCents) }}</dd>
+        <dt>Total incl. VAT</dt><dd data-testid="quote-total">{{ euro(quote.totalCents) }}</dd>
+        <template v-if="quote.remark"><dt>Customer remark</dt><dd data-testid="quote-remark-shown">{{ quote.remark }}</dd></template>
+      </dl>
+      <p>Link for the customer: <a :href="quote.path" data-testid="quote-link">{{ quoteLink }}</a></p>
+    </div>
+    <button v-if="!locked" type="button" :disabled="busy" data-testid="create-quote" @click="makeQuote">
+      {{ quote ? 'Make a new quote' : 'Create quote' }}
+    </button>
   </article>
 </template>
 

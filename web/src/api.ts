@@ -67,7 +67,46 @@ export interface RepairPart {
 }
 export interface Labour { minutes: number; rateCents: number; totalCents: number }
 export interface Totals { partsCents: number; labourCents: number; totalCents: number }
+export interface Quote {
+  id: string
+  repairId: string
+  code: string
+  status: 'pending' | 'approved' | 'declined'
+  remark: string
+  lines: RepairPart[]
+  labourMinutes: number
+  partsCents: number
+  labourCents: number
+  subtotalCents: number
+  vatCents: number
+  totalCents: number
+  createdAt: string
+  decidedAt: string | null
+  path: string
+  /** The repair still has exactly the parts and labour of the quote. */
+  current: boolean
+  /** Approved and still current: the only state that counts as approval. */
+  valid: boolean
+}
+export interface PublicQuoteLine { name: string; quantity: number; unitPriceCents: number; lineTotalCents: number }
+export interface PublicQuote {
+  number: string
+  description: string
+  bike: string
+  lines: PublicQuoteLine[]
+  labourMinutes: number
+  partsCents: number
+  labourCents: number
+  subtotalCents: number
+  vatCents: number
+  totalCents: number
+  status: 'pending' | 'approved' | 'declined'
+  remark: string
+  current: boolean
+  open: boolean
+}
 export interface RepairWithHistory extends Repair {
+  quote?: Quote | null
   history: StatusChange[]
   parts: RepairPart[]
   labour: Labour
@@ -132,3 +171,8 @@ export const removeRepairPart = (id: string, lineId: string) =>
   request<RepairWithHistory>(`${repairUrl(id)}/parts/${encodeURIComponent(lineId)}`, json('DELETE'))
 export const setLabour = (id: string, minutes: number) =>
   request<RepairWithHistory>(`${repairUrl(id)}/labour`, json('PUT', { minutes }))
+
+export const createQuote = (id: string) => request<Quote>(`${repairUrl(id)}/quote`, json('POST'))
+export const getPublicQuote = (code: string) => request<PublicQuote>(`/api/quotes/${encodeURIComponent(code)}`)
+export const decideQuote = (code: string, decision: 'approve' | 'decline', remark: string) =>
+  request<PublicQuote>(`/api/quotes/${encodeURIComponent(code)}/decision`, json('POST', { decision, remark }))

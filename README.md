@@ -40,7 +40,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `POST /api/repairs` – body `{bikeId, description, mechanicId?}`; 201 with a repair `{id, number, bikeId, description, status, mechanicId, createdAt, updatedAt}` in status `received` (`number` like `R-0001`); 404 for an unknown `bikeId` or `mechanicId`
 - `GET /api/repairs?status=&mechanicId=&bikeId=` – newest first; `status` may be repeated (`?status=received&status=ready`) and must be one of `received`, `diagnosed`, `waiting_for_parts`, `in_repair`, `ready`, `collected`, `cancelled`
 - `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes
-- `PATCH /api/repairs/:id/status` – body `{status}`. Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses
+- `PATCH /api/repairs/:id/status` – body `{status}` (moving to `in_repair` may need an approved quote, see Quotes). Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
 
 The dev server starts with 12 customers, 25 bikes, 3 mechanics, 10 repairs and 30 parts; tests start with an empty store.
@@ -65,6 +65,19 @@ integer cents. The API starts with 30 seeded parts, five of them low on stock.
 - `PUT /api/repairs/:id/labour` – body `{minutes}`; a multiple of 15 from 0 to 1440, otherwise 400. Labour costs 60 euro per hour, i.e. 1500 cents per 15 minutes
 
 Each of these returns the updated repair. Stock is reserved as soon as a part is added: the stock goes down at once, removing a part or lowering its quantity puts exactly that amount back, and setting the repair to `ready` does not touch the stock. Adding or increasing beyond the available stock returns 409 and changes nothing. Cancelling a repair (from any status that may be cancelled, including `ready`) puts all its parts back exactly once; the lines stay on the repair. Parts and labour of a `collected` or `cancelled` repair cannot be changed (409). Every stock change is in the part's stock history with the repair number (for example `R-0001`) as reason.
+
+## Quotes and customer approval
+
+A repair gets a quote from the repair order page ("Create quote"). The quote is a snapshot of the parts and labour with the subtotal, VAT of 21% (rounded half up to whole cents) and the total including VAT, shown in euros. Making a new quote replaces the earlier one, and the earlier link stops working.
+
+- `POST /api/repairs/:id/quote` – 201 with the quote `{code, path, status, lines, subtotalCents, vatCents, totalCents, current, valid, ...}`; 409 for a collected or cancelled repair
+- `GET /api/repairs/:id/quote` – the latest quote, 404 if there is none; `GET /api/repairs/:id` also returns it as `quote` (or `null`)
+- `GET /api/quotes/:code` – public, no sign-in: only that quote (number, problem, bike brand and model, lines, labour, subtotal, VAT, total, status, remark). No customer name, phone number, e-mail address, ids or other repairs. Unknown codes return 404
+- `POST /api/quotes/:code/decision` – body `{decision: "approve"|"decline", remark?}` (remark up to 500 characters). A decision is final: a second one returns 409, as does a quote whose repair changed since it was made
+
+The code is 32 random bytes (`crypto/rand`), 43 URL-safe characters. The customer opens `/quote/:code`, reads the quote and approves or declines it with an optional remark.
+
+**Approval rule:** a repair whose total including 21% VAT is above 100.00 euro can only go to `in_repair` with an approved quote that is still valid; otherwise `PATCH /api/repairs/:id/status` returns 409 with `field: "status"`. Totals of 100.00 euro or less need no quote (with whole cents the total jumps from 99.99 to 100.01 euro, so 100.00 itself cannot occur for parts and labour). The rule is checked when the repair moves to `in_repair` (also from `waiting_for_parts`); a repair that is already `in_repair` stays there when its total rises later. A declined quote does not count. An approval is only valid while the repair still has exactly the parts, quantities, prices and labour of the quote, so any change to them makes it outdated; changing them back makes the same approval count again.
 
 ## Parts page
 
