@@ -45,6 +45,10 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 
 The dev server starts with 12 customers, 25 bikes, 3 mechanics and 10 repairs; tests start with an empty store.
 
+## Repair order page
+
+`/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history and only the next statuses the API allows (buttons). The Workshop page lists every repair with a link to its page.
+
 ## Build
 
 ```
