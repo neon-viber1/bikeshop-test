@@ -12,7 +12,7 @@ test('home page shows heading and navigation, saves screenshot', async ({ page }
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Spoke & Chain Workshop' })).toBeVisible()
   const nav = page.getByRole('navigation', { name: 'Main' })
-  for (const [name, href] of [['Customers', '/customers'], ['Workshop', '/workshop'], ['Parts', '/parts']]) {
+  for (const [name, href] of [['Customers', '/customers'], ['Workshop', '/workshop'], ['Reports', '/reports'], ['Parts', '/parts']]) {
     await expect(nav.getByRole('link', { name })).toHaveAttribute('href', href)
   }
   const file = path.join(shotDir(), 'home.png')

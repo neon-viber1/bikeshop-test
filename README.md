@@ -4,7 +4,7 @@ Bicycle repair workshop: customers, repairs and parts (test project)
 ## Layout
 
 - `api/` – Go API (standard library `net/http`, in-memory store), port 3001
-- `web/` – Vue 3 + TypeScript + Vite + Vue Router, port 5173 (proxies `/api` to the API)
+- `web/` – Vue 3 + TypeScript + Vite + Vue Router, port 5173 (proxies `/api` to the API); pages include the mechanic's phone view `/my-day`
 - `e2e/` – Playwright end-to-end tests
 
 ## Prerequisites
@@ -42,6 +42,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes. The response has an `ETag` header that changes with every change to the repair (`POST /api/repairs` and a successful PATCH return it too)
 - `PATCH /api/repairs/:id/status` – body `{status}` (moving to `in_repair` may need an approved quote, see Quotes). Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses. Every change needs an `If-Match` header with the ETag from the last read (a list of tags or `*` is also accepted; weak tags never match). Without it the API returns 428 `{error, field: "If-Match"}`; with an outdated value it returns 412 with the current repair and its history as body and its current `ETag` header. A refused request (428, 412, 409, 404, 400) changes nothing, including the history. The same `If-Match` rule applies to `POST /api/repairs/:id/parts`, `PATCH|DELETE /api/repairs/:id/parts/:lineId` and `PUT /api/repairs/:id/labour` (their responses carry the new `ETag`); making or deciding a quote also changes the ETag but needs no `If-Match`. The web app and the e2e specs send the ETag of the last read The order of checks is 404, 400, 428, 412, 409
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
+- `GET /api/reports/turnaround` – the turnaround report, see Reports page
 - `GET /api/search?q=&limit=` – returns `{customers, bikes, repairs, customersTotal, bikesTotal, repairsTotal}`. `q` is a case-insensitive substring match on customer name, phone or email, bike brand, model, frame number or owner, and repair number, problem, status or bike/owner (a query with at least 3 digits also matches phones ignoring spaces, `+`, `-` and brackets). Each group holds at most `limit` entries (default 8, 1 to 20, otherwise 400 with `field: "limit"`); repairs are newest first and include their `bike` and `customer`. A blank `q` returns empty groups
 
 The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
@@ -130,11 +131,27 @@ links and the browser's Back/Forward buttons show the same list.
 
 `/workshop` shows the open repairs (everything except collected and cancelled) in the columns Received, Diagnosed, Waiting for parts, In repair and Ready, each with a count. It relies on the repairs, bikes, customers and mechanics API endpoints and only offers the moves the status flow allows. A card can be dragged to an allowed column, or moved with the keyboard: Tab to a card, then to its "Move to ..." button and press Enter or Space. Moves are applied at once and reverted with an error message when the API refuses or fails; results are announced in a polite live region. The Mechanic filter (All, Unassigned, each mechanic) narrows the board.
 
+## My day
+
+`/my-day` is a phone view for a mechanic (designed for a 390 by 844 screen). Pick yourself in the Mechanic select; the choice is kept in `localStorage` (`myDayMechanic`) and in the URL (`?mechanic=mech-2`, which wins over the stored choice). The page lists only that mechanic's open repairs (received, diagnosed, waiting for parts, in repair, ready): in repair first, then diagnosed, received, waiting for parts and ready, oldest first within a status. Each card shows the repair number (a link to `/repairs/:id`), the bike, the problem and the status, with one large button that moves the repair forward: Received → "Mark as Diagnosed", Diagnosed and Waiting for parts → "Mark as In repair", In repair → "Mark as Ready", Ready → "Mark as Collected". Cancelling and "Waiting for parts" stay on the repair order page.
+
+A tap reads the repair again, sends `PATCH /api/repairs/:id/status` with the `If-Match` ETag of that read and updates the card only with what the server confirmed. A stale card or a 412 shows "This repair was changed by someone else. Your change was not saved." with the current status; a 409 (for example the approval rule: a total above 100.00 euro including VAT needs an approved quote before `in_repair`) or a network error shows the message on that card and leaves it unchanged. Buttons, links and the select are at least 44 by 44 px, the next-step button is at least 48 px high and text is at least 16 px.
+
 ## Repair order page
 
 `/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history, only the next statuses the API allows (buttons), and the parts and labour with a running total in euros. Each card on the Workshop board links to its repair page.
 
 When a change is refused because someone else changed the repair first (412), the page shows an alert "This repair was changed by someone else. Your change was not saved." with what changed (status, parts, labour, total in euros), shows the current repair, and keeps the values you typed (part and quantity, line quantity, labour minutes); a Save button next to a kept value saves it again. Other refusals (409) keep their own message.
+
+## Reports page
+
+`/reports` (the Reports link in the navigation) shows how long repairs take, from `GET /api/reports/turnaround` `{timezone, weeks, steps, totalRepairs, longestStatus}`.
+
+- **Opening calendar:** the workshop is closed every Sunday and, from 1 November up to and including the last day of February, on Saturdays. Public holidays are not taken into account. Days are Amsterdam days (Europe/Amsterdam). The rule lives in one place, `api/calendar.go` (`IsOpenDay`, `OpenDuration`), so other features (such as planning) can reuse it.
+- **Turnaround** of a repair runs from `createdAt` (received) to the moment it first became `ready`, leaving out all time on closed days, in days of 24 hours.
+- **Weekly figure:** the average over the repairs that became ready in that week (Monday to Sunday), for the last 12 weeks including the current one, oldest first. A week without such repairs has `averageDays: null` and is shown as "No data", not as 0. Repairs cancelled before they became ready do not count; repairs cancelled or collected after ready do.
+- **Time per step:** the average time per repair spent in Received, Diagnosed, Waiting for parts and In repair (repeated visits are added up), measured the same way. The longest step (all tied steps) is flagged `longest` and shown with the text "Longest" as well as a colour.
+- With no counted repairs the page shows a message instead of a chart.
 
 ## Global search
 
