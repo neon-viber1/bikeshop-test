@@ -43,6 +43,8 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `PATCH /api/repairs/:id/status` – body `{status}`. Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
 
+The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
+
 The dev server starts with 12 customers, 25 bikes, 3 mechanics and 10 repairs; tests start with an empty store.
 
 ## Build
