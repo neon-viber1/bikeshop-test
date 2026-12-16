@@ -39,10 +39,12 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 
 - `POST /api/repairs` – body `{bikeId, description, mechanicId?}`; 201 with a repair `{id, number, bikeId, description, status, mechanicId, createdAt, updatedAt}` in status `received` (`number` like `R-0001`); 404 for an unknown `bikeId` or `mechanicId`
 - `GET /api/repairs?status=&mechanicId=&bikeId=` – newest first; `status` may be repeated (`?status=received&status=ready`) and must be one of `received`, `diagnosed`, `waiting_for_parts`, `in_repair`, `ready`, `collected`, `cancelled`
-- `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes
-- `PATCH /api/repairs/:id/status` – body `{status}`. Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses
+- `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes. The response has an `ETag` header that changes with every change to the repair (`POST /api/repairs` and a successful PATCH return it too)
+- `PATCH /api/repairs/:id/status` – body `{status}` (moving to `in_repair` may need an approved quote, see Quotes). Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses. Every change needs an `If-Match` header with the ETag from the last read (a list of tags or `*` is also accepted; weak tags never match). Without it the API returns 428 `{error, field: "If-Match"}`; with an outdated value it returns 412 with the current repair and its history as body and its current `ETag` header. A refused request (428, 412, 409, 404, 400) changes nothing, including the history. The same `If-Match` rule applies to `POST /api/repairs/:id/parts`, `PATCH|DELETE /api/repairs/:id/parts/:lineId` and `PUT /api/repairs/:id/labour` (their responses carry the new `ETag`); making or deciding a quote also changes the ETag but needs no `If-Match`. The web app and the e2e specs send the ETag of the last read The order of checks is 404, 400, 428, 412, 409
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
 - `GET /api/search?q=&limit=` – returns `{customers, bikes, repairs, customersTotal, bikesTotal, repairsTotal}`. `q` is a case-insensitive substring match on customer name, phone or email, bike brand, model, frame number or owner, and repair number, problem, status or bike/owner (a query with at least 3 digits also matches phones ignoring spaces, `+`, `-` and brackets). Each group holds at most `limit` entries (default 8, 1 to 20, otherwise 400 with `field: "limit"`); repairs are newest first and include their `bike` and `customer`. A blank `q` returns empty groups
+
+The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
 
 The dev server starts with 12 customers, 25 bikes, 3 mechanics, 10 repairs and 30 parts; tests start with an empty store.
 
@@ -56,6 +58,53 @@ integer cents. The API starts with 30 seeded parts, five of them low on stock.
 - `POST /api/parts/{id}/stock` with `{delta, reason}` – returns the updated part; a change that would make the stock negative returns 409 and changes nothing
 - `GET /api/parts/{id}/stock-history` – `{delta, reason, at, stockAfter}`, newest first
 
+## Parts and labour on a repair
+
+`GET /api/repairs/:id` also returns `parts` (always a list of `{id, partId, sku, name, unitPriceCents, quantity, lineTotalCents}`), `labour` `{minutes, rateCents, totalCents}` and `totals` `{partsCents, labourCents, totalCents}`, all in whole cents.
+
+- `POST /api/repairs/:id/parts` – body `{partId, quantity}`; adding a part that is already on the repair increases its line. The unit price is the part's price at the time the line is created
+- `PATCH /api/repairs/:id/parts/:lineId` – body `{quantity}` (1 or more)
+- `DELETE /api/repairs/:id/parts/:lineId`
+- `PUT /api/repairs/:id/labour` – body `{minutes}`; a multiple of 15 from 0 to 1440, otherwise 400. Labour costs 60 euro per hour, i.e. 1500 cents per 15 minutes
+
+Each of these returns the updated repair. Stock is reserved as soon as a part is added: the stock goes down at once, removing a part or lowering its quantity puts exactly that amount back, and setting the repair to `ready` does not touch the stock. Adding or increasing beyond the available stock returns 409 and changes nothing. Cancelling a repair (from any status that may be cancelled, including `ready`) puts all its parts back exactly once; the lines stay on the repair. Parts and labour of a `collected` or `cancelled` repair cannot be changed (409). Every stock change is in the part's stock history with the repair number (for example `R-0001`) as reason.
+
+## Quotes and customer approval
+
+A repair gets a quote from the repair order page ("Create quote"). The quote is a snapshot of the parts and labour with the subtotal, VAT of 21% (rounded half up to whole cents) and the total including VAT, shown in euros. Making a new quote replaces the earlier one, and the earlier link stops working.
+
+- `POST /api/repairs/:id/quote` – 201 with the quote `{code, path, status, lines, subtotalCents, vatCents, totalCents, current, valid, ...}`; 409 for a collected or cancelled repair
+- `GET /api/repairs/:id/quote` – the latest quote, 404 if there is none; `GET /api/repairs/:id` also returns it as `quote` (or `null`)
+- `GET /api/quotes/:code` – public, no sign-in: only that quote (number, problem, bike brand and model, lines, labour, subtotal, VAT, total, status, remark). No customer name, phone number, e-mail address, ids or other repairs. Unknown codes return 404
+- `POST /api/quotes/:code/decision` – body `{decision: "approve"|"decline", remark?}` (remark up to 500 characters). A decision is final: a second one returns 409, as does a quote whose repair changed since it was made
+
+The code is 32 random bytes (`crypto/rand`), 43 URL-safe characters. The customer opens `/quote/:code`, reads the quote and approves or declines it with an optional remark.
+
+**Approval rule:** a repair whose total including 21% VAT is above 100.00 euro can only go to `in_repair` with an approved quote that is still valid; otherwise `PATCH /api/repairs/:id/status` returns 409 with `field: "status"`. Totals of 100.00 euro or less need no quote (with whole cents the total jumps from 99.99 to 100.01 euro, so 100.00 itself cannot occur for parts and labour). The rule is checked when the repair moves to `in_repair` (also from `waiting_for_parts`); a repair that is already `in_repair` stays there when its total rises later. A declined quote does not count. An approval is only valid while the repair still has exactly the parts, quantities, prices and labour of the quote, so any change to them makes it outdated; changing them back makes the same approval count again.
+
+## Parts page
+
+`/parts` lists the parts (SKU, Name, Price, Stock, Minimum). A part is low on
+stock when `stock <= minimumStock`; low rows show the text "Low stock" with a
+warning symbol, and "Low stock only" filters on them. "Adjust stock" opens a
+dialog (amount, positive or negative, and a required reason) that stays open
+and shows the API's error when the change is refused. The Parts link in the
+navigation shows a badge with the number of low parts.
+
+### Parts CSV import and export
+
+"Import CSV" reads a supplier file with the columns `sku`, `name`, `price`,
+`stock` and `minimum` (header case-insensitive, any order). Comma and semicolon
+separators work, prices may be `12.50` or `12,50`, quoted fields may contain
+separators, quotes and line breaks, and a UTF-8 byte order mark is ignored. Files
+over 1 MB or without a required column are refused. A preview shows each row as
+New, Changed (old → new), Unchanged or Invalid (line number and reason); nothing
+is saved until "Import" is clicked, which saves new and changed rows, skips
+invalid ones and shows the added, changed and skipped counts. "Export CSV" writes
+`parts.csv`; text cells starting with `=`, `+`, `-`, `@` (or tab/CR) get a leading
+`'` so a spreadsheet does not run them as a formula. Values are always shown as
+plain text. Example files for the tests live in `e2e/fixtures`.
+
 ## Customers page
 
 `/customers` lists bikes with their customer, 20 per page, with Previous/Next
@@ -65,7 +114,9 @@ links and the browser's Back/Forward buttons show the same list.
 
 ## Repair order page
 
-`/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history and only the next statuses the API allows (buttons). The Workshop page lists every repair with a link to its page.
+`/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history, only the next statuses the API allows (buttons), and the parts and labour with a running total in euros. The Workshop page lists every repair with a link to its page.
+
+When a change is refused because someone else changed the repair first (412), the page shows an alert "This repair was changed by someone else. Your change was not saved." with what changed (status, parts, labour, total in euros), shows the current repair, and keeps the values you typed (part and quantity, line quantity, labour minutes); a Save button next to a kept value saves it again. Other refusals (409) keep their own message.
 
 ## Global search
 

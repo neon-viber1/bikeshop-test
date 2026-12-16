@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect } from './repair-request'
+import type { APIRequestContext, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -29,7 +30,7 @@ const setStatus = (request: APIRequestContext, id: string, status: string) =>
   request.patch(`/api/repairs/${id}/status`, { data: { status } })
 
 const actionNames = async (page: Page) =>
-  (await page.getByRole('button').allTextContents()).map((s) => s.trim())
+  (await page.getByTestId('actions').getByRole('button').allTextContents()).map((s) => s.trim())
 
 test('deep link shows problem, status, bike, owner and mechanic', async ({ page, request }) => {
   const mechs = await (await request.get('/api/mechanics')).json()

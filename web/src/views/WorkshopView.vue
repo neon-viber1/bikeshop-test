@@ -15,6 +15,7 @@ onMounted(async () => {
 
 <template>
   <h1>Workshop</h1>
+  <p><RouterLink to="/workshop/check-in">Check in a bike</RouterLink></p>
   <p v-if="error" role="alert">{{ error }}</p>
   <ul v-else aria-label="Repairs">
     <li v-for="r in repairs" :key="r.id">
