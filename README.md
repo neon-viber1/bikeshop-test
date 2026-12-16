@@ -45,7 +45,17 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 
 The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
 
-The dev server starts with 12 customers, 25 bikes, 3 mechanics and 10 repairs; tests start with an empty store.
+The dev server starts with 12 customers, 25 bikes, 3 mechanics, 10 repairs and 30 parts; tests start with an empty store.
+
+## Parts API
+
+A part is `{id, sku, name, priceCents, stock, minimumStock}`. Money is whole
+integer cents. The API starts with 30 seeded parts, five of them low on stock.
+
+- `GET /api/parts?q=&lowStock=true` – search by sku or name; `lowStock` returns parts with stock at or below their minimum
+- `POST /api/parts`, `GET|PUT|DELETE /api/parts/{id}` – CRUD; a duplicate `sku` returns 409
+- `POST /api/parts/{id}/stock` with `{delta, reason}` – returns the updated part; a change that would make the stock negative returns 409 and changes nothing
+- `GET /api/parts/{id}/stock-history` – `{delta, reason, at, stockAfter}`, newest first
 
 ## Build
 

@@ -35,6 +35,7 @@ func newRouter(store *Store) *http.ServeMux {
 	mux.HandleFunc("GET /api/bikes/{id}", a.getBike)
 	mux.HandleFunc("PUT /api/bikes/{id}", a.updateBike)
 	mux.HandleFunc("DELETE /api/bikes/{id}", a.deleteBike)
+	registerPartRoutes(mux, store)
 	mux.HandleFunc("GET /api/repairs", a.listRepairs)
 	mux.HandleFunc("POST /api/repairs", a.createRepair)
 	mux.HandleFunc("GET /api/repairs/{id}", a.getRepair)
