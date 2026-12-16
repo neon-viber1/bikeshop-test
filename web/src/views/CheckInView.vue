@@ -116,9 +116,28 @@ function useExistingCustomer() {
   if (duplicateCustomer.value) chooseCustomer(duplicateCustomer.value)
 }
 
+// Deletes the customer this page created for the check-in while no bike exists for it yet.
+// Returns false when the delete failed, in which case the customer is kept in createdCustomer.
+async function discardCreatedCustomer(): Promise<boolean> {
+  const made = createdCustomer.value
+  if (!made || createdBike.value) return true
+  try {
+    await api.deleteCustomer(made.id)
+  } catch (e) {
+    if ((e as api.ApiError).status !== 404) return false
+  }
+  customers.value = customers.value.filter((c) => c.id !== made.id)
+  createdCustomer.value = null
+  return true
+}
+
 async function useConflictingBike() {
   const b = frameConflict.value
   if (!b) return
+  if (!(await discardCreatedCustomer())) {
+    submitError.value = 'Could not remove the customer that was just created. Try again.'
+    return
+  }
   const owner = customers.value.find((c) => c.id === b.customerId)
   if (owner) chooseCustomer(owner)
   chooseBike(b)
@@ -194,7 +213,6 @@ async function submit() {
   }
   busy.value = true
   let step = ''
-  let customerMadeNow = false
   try {
     step = 'customer'
     let customer = selectedCustomer.value
@@ -204,7 +222,6 @@ async function submit() {
           name: newCustomer.name.trim(), phone: newCustomer.phone.trim(), email: newCustomer.email.trim(),
         })
         customers.value.push(createdCustomer.value)
-        customerMadeNow = true
       }
       customer = createdCustomer.value
     }
@@ -232,17 +249,10 @@ async function submit() {
     if (err.status === 400 || err.status === 409) {
       const key = err.field
       if (step === 'bike' && key === 'frameNumber' && err.status === 409) {
-        errors.frameNumber = 'Frame number already in use'
-        // The frame number was taken after the page loaded: undo the customer created in this submit,
+        // The frame number was taken after the page loaded: undo a customer created for this check-in,
         // so it is not left behind without a bike or repair.
-        const made = createdCustomer.value
-        if (customerMadeNow && made) {
-          try {
-            await api.deleteCustomer(made.id)
-            customers.value = customers.value.filter((c) => c.id !== made.id)
-            createdCustomer.value = null
-          } catch { /* keep it in createdCustomer so a retry reuses it instead of creating another */ }
-        }
+        await discardCreatedCustomer()
+        errors.frameNumber = 'Frame number already in use'
         try {
           const found = await api.listAllBikes(newBike.frameNumber.trim())
           frameConflict.value = found.find((b) => b.frameNumber.toLowerCase() === newBike.frameNumber.trim().toLowerCase()) || null

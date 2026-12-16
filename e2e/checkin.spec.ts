@@ -265,6 +265,85 @@ test('AC6 a frame number taken after the page loaded leaves no orphan customer b
   await expect(page.getByText('A customer with this phone or email already exists')).toHaveCount(0)
 })
 
+async function fillNewCustomerAndBike(page: Page, tag: string, email: string, phone: string, frame: string) {
+  await page.getByRole('button', { name: 'New customer' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('New ' + tag)
+  await page.getByLabel('Phone').fill(phone)
+  await page.getByLabel('Email (optional)').fill(email)
+  await page.getByLabel('Brand').fill('B' + tag)
+  await page.getByLabel('Model').fill('M' + tag)
+  await page.getByLabel('Frame number').fill(frame)
+  await page.getByLabel('Type').selectOption('city')
+  await page.getByLabel('Description').fill('x')
+}
+
+test('AC6 a failed bike request followed by a taken frame number still removes the new customer', async ({ page, request }) => {
+  const tag = uid()
+  const email = `${tag}@e2e.example.com`
+  const phone = `+31 6 ${Math.floor(10000000 + Math.random() * 89999999)}`
+  const owner = await mkCustomer(request)
+  const frame = 'RETRY-' + tag
+  await page.goto('/workshop/check-in')
+  let failBike = true
+  await page.route('**/api/bikes', async (route) => {
+    if (route.request().method() === 'POST' && failBike) return route.abort()
+    return route.continue()
+  })
+  await fillNewCustomerAndBike(page, tag, email, phone, frame)
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  expect(await customersWith(request, email)).toHaveLength(1)
+  failBike = false
+  const other = await request.post(`${API}/bikes`, {
+    data: { customerId: owner.id, brand: 'X', model: 'Y', frameNumber: frame, type: 'city' },
+  })
+  expect(other.status()).toBe(201)
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText('Frame number already in use')).toBeVisible()
+  expect(await customersWith(request, email)).toHaveLength(0)
+  await page.getByRole('button', { name: 'Use this bike' }).click()
+  await expect(page.getByTestId('selected-customer')).toContainText(owner.name)
+  expect(await customersWith(request, email)).toHaveLength(0)
+})
+
+test('AC6 when removing the new customer fails, Use this bike reports it and keeps the customer until it can be removed', async ({ page, request }) => {
+  const tag = uid()
+  const email = `${tag}@e2e.example.com`
+  const phone = `+31 6 ${Math.floor(10000000 + Math.random() * 89999999)}`
+  const owner = await mkCustomer(request)
+  const frame = 'DEL-' + tag
+  await page.goto('/workshop/check-in')
+  let failDelete = true
+  await page.route('**/api/customers/*', async (route) => {
+    if (route.request().method() === 'DELETE' && failDelete) return route.fulfill({ status: 500, json: { error: 'boom' } })
+    return route.continue()
+  })
+  await page.getByRole('button', { name: 'New customer' }).click()
+  const other = await request.post(`${API}/bikes`, {
+    data: { customerId: owner.id, brand: 'X', model: 'Y', frameNumber: frame, type: 'city' },
+  })
+  expect(other.status()).toBe(201)
+  await page.getByLabel('Name', { exact: true }).fill('New ' + tag)
+  await page.getByLabel('Phone').fill(phone)
+  await page.getByLabel('Email (optional)').fill(email)
+  await page.getByLabel('Brand').fill('B' + tag)
+  await page.getByLabel('Model').fill('M' + tag)
+  await page.getByLabel('Frame number').fill(frame)
+  await page.getByLabel('Type').selectOption('city')
+  await page.getByLabel('Description').fill('x')
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByRole('button', { name: 'Use this bike' })).toBeVisible()
+  expect(await customersWith(request, email)).toHaveLength(1)
+  await page.getByRole('button', { name: 'Use this bike' }).click()
+  await expect(page.getByText('Could not remove the customer that was just created')).toBeVisible()
+  await expect(page.getByTestId('selected-customer')).toHaveCount(0)
+  expect(await customersWith(request, email)).toHaveLength(1)
+  failDelete = false
+  await page.getByRole('button', { name: 'Use this bike' }).click()
+  await expect(page.getByTestId('selected-customer')).toContainText(owner.name)
+  expect(await customersWith(request, email)).toHaveLength(0)
+})
+
 test('AC7 open repair on the bike warns with its number and needs a tick', async ({ page, request }) => {
   const c = await mkCustomer(request)
   const b = await mkBike(request, c.id)
