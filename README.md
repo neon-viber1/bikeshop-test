@@ -42,6 +42,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes. The response has an `ETag` header that changes with every change to the repair (`POST /api/repairs` and a successful PATCH return it too)
 - `PATCH /api/repairs/:id/status` – body `{status}` (moving to `in_repair` may need an approved quote, see Quotes). Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses. Every change needs an `If-Match` header with the ETag from the last read (a list of tags or `*` is also accepted; weak tags never match). Without it the API returns 428 `{error, field: "If-Match"}`; with an outdated value it returns 412 with the current repair and its history as body and its current `ETag` header. A refused request (428, 412, 409, 404, 400) changes nothing, including the history. The same `If-Match` rule applies to `POST /api/repairs/:id/parts`, `PATCH|DELETE /api/repairs/:id/parts/:lineId` and `PUT /api/repairs/:id/labour` (their responses carry the new `ETag`); making or deciding a quote also changes the ETag but needs no `If-Match`. The web app and the e2e specs send the ETag of the last read The order of checks is 404, 400, 428, 412, 409
 - `GET /api/mechanics` – the seeded mechanics `mech-1`, `mech-2`, `mech-3`
+- `GET /api/reports/turnaround` – the turnaround report, see Reports page
 - `GET /api/search?q=&limit=` – returns `{customers, bikes, repairs, customersTotal, bikesTotal, repairsTotal}`. `q` is a case-insensitive substring match on customer name, phone or email, bike brand, model, frame number or owner, and repair number, problem, status or bike/owner (a query with at least 3 digits also matches phones ignoring spaces, `+`, `-` and brackets). Each group holds at most `limit` entries (default 8, 1 to 20, otherwise 400 with `field: "limit"`); repairs are newest first and include their `bike` and `customer`. A blank `q` returns empty groups
 
 The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
@@ -121,6 +122,16 @@ links and the browser's Back/Forward buttons show the same list.
 `/repairs/:id` shows one repair: number, problem, status, bike, owner, mechanic, the status history, only the next statuses the API allows (buttons), and the parts and labour with a running total in euros. Each card on the Workshop board links to its repair page.
 
 When a change is refused because someone else changed the repair first (412), the page shows an alert "This repair was changed by someone else. Your change was not saved." with what changed (status, parts, labour, total in euros), shows the current repair, and keeps the values you typed (part and quantity, line quantity, labour minutes); a Save button next to a kept value saves it again. Other refusals (409) keep their own message.
+
+## Reports page
+
+`/reports` (the Reports link in the navigation) shows how long repairs take, from `GET /api/reports/turnaround` `{timezone, weeks, steps, totalRepairs, longestStatus}`.
+
+- **Opening calendar:** the workshop is closed every Sunday and, from 1 November up to and including the last day of February, on Saturdays. Public holidays are not taken into account. Days are Amsterdam days (Europe/Amsterdam). The rule lives in one place, `api/calendar.go` (`IsOpenDay`, `OpenDuration`), so other features (such as planning) can reuse it.
+- **Turnaround** of a repair runs from `createdAt` (received) to the moment it first became `ready`, leaving out all time on closed days, in days of 24 hours.
+- **Weekly figure:** the average over the repairs that became ready in that week (Monday to Sunday), for the last 12 weeks including the current one, oldest first. A week without such repairs has `averageDays: null` and is shown as "No data", not as 0. Repairs cancelled before they became ready do not count; repairs cancelled or collected after ready do.
+- **Time per step:** the average time per repair spent in Received, Diagnosed, Waiting for parts and In repair (repeated visits are added up), measured the same way. The longest step (all tied steps) is flagged `longest` and shown with the text "Longest" as well as a colour.
+- With no counted repairs the page shows a message instead of a chart.
 
 ## Global search
 
