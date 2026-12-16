@@ -24,6 +24,7 @@ const frameConflict = ref<api.Bike | null>(null)
 
 const description = ref('')
 const mechanicId = ref('')
+const urgent = ref(false)
 const openRepairs = ref<api.Repair[]>([])
 const ackOpen = ref(false)
 
@@ -253,7 +254,7 @@ async function submit() {
     }
     step = 'repair'
     const repair = await api.createRepair({
-      bikeId: bike.id, description: description.value.trim(), mechanicId: mechanicId.value || undefined,
+      bikeId: bike.id, description: description.value.trim(), mechanicId: mechanicId.value || undefined, urgent: urgent.value,
     })
     result.value = { repair, customer: customer!, bike }
     await nextTick()
@@ -296,6 +297,7 @@ function reset() {
   Object.assign(newBike, { brand: '', model: '', frameNumber: '', type: '' })
   description.value = ''
   mechanicId.value = ''
+  urgent.value = false
   search.value = ''
   confirmDuplicate.value = false
   frameConflict.value = null
@@ -396,6 +398,7 @@ function reset() {
           <option value="">{{ t('common.unassigned') }}</option>
           <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select></p>
+      <p><label><input id="repair-urgent" type="checkbox" v-model="urgent" /> {{ t('urgent.checkIn') }}</label></p>
       <div v-if="openRepairs.length" role="alert" class="warn">
         <p>{{ t('checkin.openRepair', { numbers: openRepairs.map((r) => r.number).join(', ') }) }}</p>
         <label><input id="ack-open" type="checkbox" v-model="ackOpen" /> {{ t('checkin.again') }}</label>

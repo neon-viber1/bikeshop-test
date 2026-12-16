@@ -208,7 +208,7 @@ func TestRepairCreate(t *testing.T) {
 	_, b := do(t, h, "POST", "/api/repairs", fmt.Sprintf(`{"bikeId":%q,"description":"x"}`, bike.ID))
 	var raw map[string]any
 	_ = json.Unmarshal(b, &raw)
-	if len(raw) != 8 {
+	if len(raw) != 9 || raw["urgent"] != false {
 		t.Fatalf("fields = %v", raw)
 	}
 	code, b := do(t, h, "POST", "/api/repairs", `{"description":"x"}`)

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
-  ApiError, addRepairPart, createQuote, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
+  ApiError, addRepairPart, createQuote, setUrgent, getBike, getRepair, listMechanics, listParts, patchStatus, removeRepairPart,
   setLabour, setRepairPartQty,
   type BikeWithCustomer, type Mechanic, type Part, type RepairWithHistory,
 } from '../api'
@@ -156,6 +156,27 @@ async function edit(fn: () => Promise<unknown>, failureKey: MessageKey, settled?
   busy.value = false
 }
 
+async function toggleUrgent() {
+  if (busy.value || !repair.value) return
+  busy.value = true
+  actionError.value = null
+  try {
+    await setUrgent(id.value, !repair.value.urgent)
+    conflict.value = null
+    await refresh()
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 412) {
+      try { await handleConflict(e) } catch { /* keep current view */ }
+      busy.value = false
+      return
+    }
+    actionError.value = failure(e, 'urgent.changeError')
+    try { await refresh() } catch { /* keep current view */ }
+  } finally {
+    busy.value = false
+  }
+}
+
 const quote = computed(() => repair.value?.quote ?? null)
 const quoteState = computed(() => {
   const q = quote.value
@@ -222,6 +243,12 @@ watch(id, load, { immediate: true })
       <button type="button" data-testid="conflict-dismiss" @click="conflict = null">{{ t('common.dismiss') }}</button>
     </div>
     <p data-testid="status">{{ t('repair.status') }} <strong class="badge">{{ statusLabel(repair.status) }}</strong></p>
+    <p data-testid="urgent">{{ t('repair.urgent') }}
+      <strong v-if="repair.urgent" class="urgent-badge" data-testid="urgent-badge">⚠ {{ t('urgent.badge') }}</strong><strong v-else>{{ t('common.no') }}</strong>
+      <button type="button" data-testid="urgent-toggle" :disabled="busy" @click="toggleUrgent">
+        {{ repair.urgent ? t('urgent.makeNot') : t('urgent.make') }}
+      </button>
+    </p>
     <h2>{{ t('repair.problem') }}</h2>
     <p data-testid="description">{{ repair.description }}</p>
 
@@ -241,7 +268,8 @@ watch(id, load, { immediate: true })
 
     <h2>{{ t('repair.workshop') }}</h2>
     <dl>
-      <dt>{{ t('repair.mechanic') }}</dt><dd>{{ mechanicName }}</dd>
+      <dt>{{ t('repair.mechanic') }}</dt><dd data-testid="mechanic">{{ mechanicName }}</dd>
+      <dt>{{ t('repair.planned') }}</dt><dd data-testid="planned">{{ repair.plan ? `${repair.plan.date}, ${repair.plan.hours} h` : t('repair.notPlanned') }}</dd>
       <dt>{{ t('repair.created') }}</dt><dd>{{ fmt(repair.createdAt) }}</dd>
       <dt>{{ t('repair.updated') }}</dt><dd data-testid="updated">{{ fmt(repair.updatedAt) }}</dd>
     </dl>
@@ -340,6 +368,7 @@ watch(id, load, { immediate: true })
 </template>
 
 <style scoped>
+.urgent-badge { color: #7a1410; background: #fdecea; border: 1px solid #b3261e; border-radius: 4px; padding: 0 0.4rem; }
 .badge { padding: 0.1rem 0.5rem; border: 1px solid #1b2a41; border-radius: 1rem; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
 dt { font-weight: 600; }

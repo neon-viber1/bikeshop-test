@@ -44,6 +44,7 @@ func newRouter(store *Store) *http.ServeMux {
 	mux.HandleFunc("GET /api/search", a.search)
 	mux.HandleFunc("GET /api/reports/turnaround", a.turnaroundReport)
 	registerRepairPartRoutes(mux, a)
+	registerPlanningRoutes(mux, a)
 	registerQuoteRoutes(mux, a)
 	return mux
 }
@@ -292,7 +293,7 @@ func (a *apiServer) createRepair(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	in = Repair{BikeID: strings.TrimSpace(in.BikeID), Description: strings.TrimSpace(in.Description), MechanicID: strings.TrimSpace(in.MechanicID)}
+	in = Repair{BikeID: strings.TrimSpace(in.BikeID), Description: strings.TrimSpace(in.Description), MechanicID: strings.TrimSpace(in.MechanicID), Urgent: in.Urgent}
 	switch {
 	case in.BikeID == "":
 		writeError(w, http.StatusBadRequest, "bikeId", "bikeId is required")

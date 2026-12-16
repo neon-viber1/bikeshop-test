@@ -37,7 +37,7 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 - `GET /api/bikes?q=&customerId=&type=&page=&pageSize=&sort=` – returns `{items, total, page, pageSize}`; `customerId` limits the list to one customer's bikes; `q` is a case-insensitive substring match on brand, model, frame number or customer name; `sort` is one of `brand`, `customer`, `-brand`, `-customer`; `pageSize` defaults to 20 (1 to 100, larger values are rejected with 400)
 - `GET /api/bikes/:id` (customer embedded), `PUT /api/bikes/:id`, `DELETE /api/bikes/:id`
 
-- `POST /api/repairs` – body `{bikeId, description, mechanicId?}`; 201 with a repair `{id, number, bikeId, description, status, mechanicId, createdAt, updatedAt}` in status `received` (`number` like `R-0001`); 404 for an unknown `bikeId` or `mechanicId`
+- `POST /api/repairs` – body `{bikeId, description, mechanicId?, urgent?}`; 201 with a repair `{id, number, bikeId, description, status, mechanicId, urgent, createdAt, updatedAt}` in status `received` (`number` like `R-0001`); 404 for an unknown `bikeId` or `mechanicId`
 - `GET /api/repairs?status=&mechanicId=&bikeId=` – newest first; `status` may be repeated (`?status=received&status=ready`) and must be one of `received`, `diagnosed`, `waiting_for_parts`, `in_repair`, `ready`, `collected`, `cancelled`
 - `GET /api/repairs/:id` – the repair plus `history`, a list of `{from, to, at}` status changes. The response has an `ETag` header that changes with every change to the repair (`POST /api/repairs` and a successful PATCH return it too)
 - `PATCH /api/repairs/:id/status` – body `{status}` (moving to `in_repair` may need an approved quote, see Quotes). Allowed: `received` → `diagnosed`; `diagnosed` → `waiting_for_parts` or `in_repair`; `waiting_for_parts` → `in_repair`; `in_repair` → `waiting_for_parts` or `ready`; `ready` → `collected`; any status except `collected` (and `cancelled` itself) → `cancelled`. Anything else returns 409 `{error, field: "status", allowed: [...]}` with the allowed next statuses. Every change needs an `If-Match` header with the ETag from the last read (a list of tags or `*` is also accepted; weak tags never match). Without it the API returns 428 `{error, field: "If-Match"}`; with an outdated value it returns 412 with the current repair and its history as body and its current `ETag` header. A refused request (428, 412, 409, 404, 400) changes nothing, including the history. The same `If-Match` rule applies to `POST /api/repairs/:id/parts`, `PATCH|DELETE /api/repairs/:id/parts/:lineId` and `PUT /api/repairs/:id/labour` (their responses carry the new `ETag`); making or deciding a quote also changes the ETag but needs no `If-Match`. The web app and the e2e specs send the ETag of the last read The order of checks is 404, 400, 428, 412, 409
@@ -48,6 +48,20 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 The web app has a counter check-in page at `/workshop/check-in` (linked from the Workshop page). It registers a repair in one submit for an existing or new customer and an existing or new bike, warns about duplicate customers (same phone or email), frame numbers already in use and bikes that already have an open repair, and uses only the endpoints above.
 
 The dev server starts with 12 customers, 25 bikes, 3 mechanics, 10 repairs and 30 parts; tests start with an empty store.
+
+## Planning
+
+A repair has a yes/no `urgent` (default `false`). It is set at check-in (the "Urgent" checkbox) or in `POST /api/repairs`, and changed on the repair page or with `PATCH /api/repairs/:id/urgent` (body `{urgent}`, same `If-Match` rule as the other changes). The board, the repair page and the planning show it as "Urgent" text with a warning symbol.
+
+Opening days (one shared calendar in `api/calendar.go`, dates are plain `YYYY-MM-DD` in Europe/Amsterdam, public holidays are not taken into account): Monday to Saturday are open, Sunday is always closed, and Saturdays are closed in winter, from 1 November up to and including the last day of February.
+
+- `GET /api/planning?week=YYYY-MM-DD` – the week (Monday to Saturday) that contains the date, default the current week; 400 with `field: "week"` for an invalid date. Returns `{weekStart, days: [{date, weekday, open, closedReason}], mechanics: [{id, name, days: [{date, plannedHours, overBooked, entries: [{repairId, number, hours, urgent}]}]}]}`
+- `PUT /api/repairs/:id/plan` – body `{mechanicId, date, hours}` (`hours` from 0.25 to 24 in steps of 0.25); needs `If-Match`; returns the repair, which also has a `plan` `{repairId, mechanicId, date, hours}` (or `null`). Planning sets the repair's `mechanicId` and replaces an earlier plan of the repair. Checks run in the order 404, 400, 428, 412, 409. A refusal returns 409 and changes nothing: a closed day (`field: "date"`, also for an urgent repair), a collected or cancelled repair (`field: "status"`) or, for a non-urgent repair, a day that would go above 8 hours (`field: "hours"`; exactly 8 hours is allowed)
+- `DELETE /api/repairs/:id/plan` – removes the plan (the mechanic stays); needs `If-Match`
+
+A mechanic works 8 hours a day. An urgent repair is always accepted on an open day, also when that brings the day above 8 hours; the day is then shown as over-booked with the planned hours and accepts no more non-urgent repairs. Other plans are not moved, and an urgent repair that stops being urgent keeps its plan.
+
+`/planning` (the Planning link in the navigation) opens on the current week with Previous week, Next week and This week (the week is kept in the URL as `?week=`). It shows Monday to Saturday with a row per mechanic, the planned hours of each day (for example "6 / 8 h"), "Over-booked: 10 h planned" and "Closed" for closed days, and a form to plan a repair on a mechanic and a day; the reason of a refusal is shown next to the form.
 
 ## Parts API
 

@@ -16,6 +16,7 @@ onMounted(refreshLowCount)
     <RouterLink to="/my-day">{{ t('nav.myDay') }}</RouterLink>
     <RouterLink to="/customers">{{ t('nav.customers') }}</RouterLink>
     <RouterLink to="/workshop">{{ t('nav.workshop') }}</RouterLink>
+    <RouterLink to="/planning">{{ t('nav.planning') }}</RouterLink>
     <RouterLink to="/reports">{{ t('nav.reports') }}</RouterLink>
     <RouterLink to="/parts">
       {{ t('nav.parts') }}

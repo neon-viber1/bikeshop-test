@@ -54,6 +54,7 @@ export interface Repair {
   description: string
   status: string
   mechanicId: string
+  urgent?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -108,6 +109,7 @@ export interface PublicQuote {
   open: boolean
 }
 export interface RepairWithHistory extends Repair {
+  plan?: { repairId: string; mechanicId: string; date: string; hours: number } | null
   quote?: Quote | null
   history: StatusChange[]
   parts: RepairPart[]
@@ -142,7 +144,7 @@ export class ApiError extends Error {
 
 // ETag of each repair from its latest response; changes of a repair send it as If-Match.
 const repairETags = new Map<string, string>()
-const repairIdOf = (url: string) => /^\/api\/repairs\/([^/?]+)(?:\/(?:status|parts|labour)(?:\/|$|\?)|$)/.exec(url)?.[1]
+const repairIdOf = (url: string) => /^\/api\/repairs\/([^/?]+)(?:\/(?:status|parts|labour|plan|urgent)(?:\/|$|\?)|$)/.exec(url)?.[1]
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const rid = repairIdOf(url)
@@ -208,3 +210,19 @@ export const createQuote = (id: string) => request<Quote>(`${repairUrl(id)}/quot
 export const getPublicQuote = (code: string) => request<PublicQuote>(`/api/quotes/${encodeURIComponent(code)}`)
 export const decideQuote = (code: string, decision: 'approve' | 'decline', remark: string) =>
   request<PublicQuote>(`/api/quotes/${encodeURIComponent(code)}/decision`, json('POST', { decision, remark }))
+
+export const setUrgent = (id: string, urgent: boolean) =>
+  request<RepairWithHistory>(`${repairUrl(id)}/urgent`, json('PATCH', { urgent }))
+
+export interface PlanningEntry { repairId: string; number: string; hours: number; urgent: boolean }
+export interface PlanningCell { date: string; plannedHours: number; overBooked: boolean; entries: PlanningEntry[] }
+export interface PlanningDay { date: string; weekday: string; open: boolean; closedReason: string }
+export interface PlanningMechanic { id: string; name: string; days: PlanningCell[] }
+export interface PlanningWeek { weekStart: string; days: PlanningDay[]; mechanics: PlanningMechanic[] }
+export const getPlanning = (week?: string) =>
+  request<PlanningWeek>(`/api/planning${week ? `?week=${encodeURIComponent(week)}` : ''}`)
+// The repair is read first so the plan change carries its current ETag as If-Match.
+export async function planRepair(id: string, mechanicId: string, date: string, hours: number) {
+  await getRepair(id)
+  return request<RepairWithHistory>(`${repairUrl(id)}/plan`, json('PUT', { mechanicId, date, hours }))
+}
