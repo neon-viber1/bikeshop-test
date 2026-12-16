@@ -261,3 +261,19 @@ test('AC10: GET /api/search contract', async ({ request }) => {
     expect((await bad.json()).field).toBe('limit')
   }
 })
+
+test('AC6: a customer without bikes is not a dead end', async ({ page, request }) => {
+  const t = token()
+  const c = await (await request.post('/api/customers', {
+    data: { name: `Nobike ${t}`, phone: '+31 6 5559 9999', email: `nobike-${t}@shop.example` },
+  })).json()
+  await page.goto('/parts')
+  await box(page).fill(`nobike ${t}`)
+  await options(page).filter({ hasText: c.name }).click()
+  await expect(page).toHaveURL(`/customers?q=${encodeURIComponent(c.name).replace(/%20/g, '+')}`)
+  const match = page.getByTestId('matching-customer')
+  await expect(match).toHaveCount(1)
+  await expect(match).toContainText(c.name)
+  await expect(match).toContainText('+31 6 5559 9999')
+  await shot(page, 'search-11-customer-without-bikes.png')
+})

@@ -34,6 +34,16 @@ describe('CustomersView', () => {
     expect(next.attributes('disabled')).toBeUndefined()
   })
 
+  it('lists a matching customer who has no bikes', async () => {
+    const all = [...customers, { id: 'c2', name: 'Nobike Ned', phone: '+31 6 5559 9999', email: 'ned@x.example' }]
+    vi.stubGlobal('fetch', vi.fn((url: string) => (url.includes('/api/customers') ? json(all) : json(pageOf(0)))))
+    const { w } = await mountAt('/customers?q=Nobike%20Ned')
+    const m = w.findAll('[data-testid=matching-customer]')
+    expect(m).toHaveLength(1)
+    expect(m[0].text()).toContain('+31 6 5559 9999')
+    expect(w.text()).toContain('No bikes found')
+  })
+
   it('shows an error with Retry that recovers', async () => {
     let fail = true
     vi.stubGlobal('fetch', vi.fn((url: string) => {
