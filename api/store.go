@@ -51,6 +51,35 @@ type StatusChange struct {
 type RepairWithHistory struct {
 	Repair
 	History []StatusChange `json:"history"`
+	Parts   []RepairPart   `json:"parts"`
+	Labour  Labour         `json:"labour"`
+	Totals  Totals         `json:"totals"`
+}
+
+// RepairPart is a part line on a repair. The unit price is the part's price
+// when the line was first added.
+type RepairPart struct {
+	ID             string `json:"id"`
+	PartID         string `json:"partId"`
+	SKU            string `json:"sku"`
+	Name           string `json:"name"`
+	UnitPriceCents int64  `json:"unitPriceCents"`
+	Quantity       int    `json:"quantity"`
+	LineTotalCents int64  `json:"lineTotalCents"`
+}
+
+// Labour is the booked workshop time of a repair.
+type Labour struct {
+	Minutes    int   `json:"minutes"`
+	RateCents  int64 `json:"rateCents"`
+	TotalCents int64 `json:"totalCents"`
+}
+
+// Totals is the running total of a repair in whole cents.
+type Totals struct {
+	PartsCents  int64 `json:"partsCents"`
+	LabourCents int64 `json:"labourCents"`
+	TotalCents  int64 `json:"totalCents"`
 }
 
 // RepairQuery describes a repair listing request.
@@ -180,6 +209,9 @@ type Store struct {
 	nextRepr  int
 	parts     []Part
 	partSeq   int
+	lines     map[string][]RepairPart
+	labour    map[string]int
+	lineSeq   int
 	history   map[string][]StockChange
 	now       func() time.Time
 }
@@ -193,6 +225,8 @@ func NewStore() *Store {
 		histories: map[string][]StatusChange{},
 		mechanics: map[string]Mechanic{},
 		parts:     []Part{},
+		lines:     map[string][]RepairPart{},
+		labour:    map[string]int{},
 		history:   map[string][]StockChange{},
 		now:       time.Now,
 	}
@@ -450,6 +484,14 @@ func (s *Store) UpdateRepairStatus(id, to string) (Repair, error) {
 		return r, &TransitionError{From: r.Status, To: to, Allowed: allowed}
 	}
 	at := s.now()
+	if to == StatusCancelled {
+		// a cancelled repair cannot change status again, so this runs once
+		for _, l := range s.lines[id] {
+			if _, err := s.adjustStockLocked(l.PartID, l.Quantity, r.Number); err != nil && !errors.Is(err, ErrPartNotFound) {
+				return Repair{}, err
+			}
+		}
+	}
 	s.histories[id] = append(s.histories[id], StatusChange{From: r.Status, To: to, At: at})
 	r.Status = to
 	r.UpdatedAt = at
@@ -465,7 +507,7 @@ func (s *Store) GetRepair(id string) (RepairWithHistory, error) {
 		return RepairWithHistory{}, ErrNotFound
 	}
 	h := append([]StatusChange{}, s.histories[id]...)
-	return RepairWithHistory{Repair: r, History: h}, nil
+	return s.withLines(RepairWithHistory{Repair: r, History: h}), nil
 }
 
 // ListRepairs filters repairs and returns them newest first.
