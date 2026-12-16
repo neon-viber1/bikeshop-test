@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { statusLabel } from '../repairStatus'
-import { CONFLICT_MESSAGE } from '../workshop/api'
+import { formatNumber, msg, t, type Msg } from '../i18n'
 
 interface Repair { id: string; number: string; bikeId: string; description: string; status: string; mechanicId: string; createdAt: string }
 interface Mechanic { id: string; name: string }
@@ -23,20 +23,20 @@ const mechanicId = ref('')
 const repairs = ref<Repair[]>([])
 const bikes = ref<Record<string, string>>({})
 const loading = ref(true)
-const loadError = ref('')
-const notice = ref('')
-const announcement = ref('')
+const loadError = ref(false)
+const notice = ref(false)
+const announcement = ref<Msg | null>(null)
 const pending = ref(new Set<string>())
-const cardErrors = ref<Record<string, string>>({})
+const cardErrors = ref<Record<string, Msg>>({})
 let token = 0
 
 const sorted = computed(() =>
   [...repairs.value].sort((a, b) =>
     ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.createdAt.localeCompare(b.createdAt)),
 )
-const bikeName = (r: Repair) => bikes.value[r.bikeId] ?? 'Unknown bike'
+const bikeName = (r: Repair) => bikes.value[r.bikeId] ?? t('myDay.unknownBike')
 const nextOf = (r: Repair) => FORWARD[r.status]
-const buttonLabel = (r: Repair) => `Mark as ${statusLabel(nextOf(r))}`
+const buttonLabel = (r: Repair) => t('repair.action.markAs', { status: statusLabel(nextOf(r)) })
 
 async function getJSON<T>(url: string): Promise<T> {
   const res = await fetch(url)
@@ -47,8 +47,8 @@ async function getJSON<T>(url: string): Promise<T> {
 async function loadRepairs() {
   const my = ++token
   loading.value = true
-  loadError.value = ''
-  notice.value = ''
+  loadError.value = false
+  notice.value = false
   cardErrors.value = {}
   try {
     const qs = new URLSearchParams({ mechanicId: mechanicId.value })
@@ -66,7 +66,7 @@ async function loadRepairs() {
     repairs.value = list.filter((r) => r.mechanicId === mechanicId.value && OPEN.includes(r.status))
   } catch {
     if (my !== token) return
-    loadError.value = 'Your repairs could not be loaded.'
+    loadError.value = true
   } finally {
     if (my === token) loading.value = false
   }
@@ -74,11 +74,11 @@ async function loadRepairs() {
 
 async function init() {
   loading.value = true
-  loadError.value = ''
+  loadError.value = false
   try {
     mechanics.value = await getJSON<Mechanic[]>('/api/mechanics')
   } catch {
-    loadError.value = 'Your repairs could not be loaded.'
+    loadError.value = true
     loading.value = false
     return
   }
@@ -117,7 +117,7 @@ async function advance(r: Repair) {
   const to = nextOf(r)
   if (!to || pending.value.has(r.id)) return
   pending.value.add(r.id)
-  notice.value = ''
+  notice.value = false
   delete cardErrors.value[r.id]
   const url = `/api/repairs/${encodeURIComponent(r.id)}`
   try {
@@ -127,7 +127,7 @@ async function advance(r: Repair) {
     const etag = read.headers.get('ETag') ?? ''
     if (fresh.status !== r.status) {
       apply(fresh)
-      notice.value = CONFLICT_MESSAGE
+      notice.value = true
       return
     }
     const res = await fetch(`${url}/status`, {
@@ -138,18 +138,18 @@ async function advance(r: Repair) {
     let body: any = null
     try { body = await res.json() } catch { /* no body */ }
     if (res.status === 412) {
-      notice.value = CONFLICT_MESSAGE
+      notice.value = true
       if (body?.status) apply(body)
     } else if (res.status === 409) {
-      cardErrors.value[r.id] = typeof body?.error === 'string' ? body.error : 'The move was refused.'
+      cardErrors.value[r.id] = typeof body?.error === 'string' ? { text: body.error } : { key: 'myDay.refused' }
     } else if (!res.ok) {
-      cardErrors.value[r.id] = `The move failed (${res.status}). The status is unchanged.`
+      cardErrors.value[r.id] = { key: 'myDay.failed', params: { status: res.status } }
     } else {
       apply(body)
-      announcement.value = `${r.number} is now ${statusLabel(body.status)}`
+      announcement.value = { key: 'myDay.announce', params: { number: r.number, status: statusLabel(body.status) } }
     }
   } catch {
-    cardErrors.value[r.id] = 'The server could not be reached. The status is unchanged.'
+    cardErrors.value[r.id] = { key: 'myDay.unreachable' }
   } finally {
     pending.value.delete(r.id)
   }
@@ -158,21 +158,21 @@ async function advance(r: Repair) {
 
 <template>
   <div class="my-day">
-    <h1>My day</h1>
+    <h1>{{ t('myDay.title') }}</h1>
     <label class="mechanic">
-      <span>Mechanic</span>
+      <span>{{ t('myDay.mechanic') }}</span>
       <select v-model="mechanicId" @change="choose">
         <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
       </select>
     </label>
-    <p v-if="loading" role="status">Loading your repairs…</p>
+    <p v-if="loading" role="status">{{ t('myDay.loading') }}</p>
     <div v-else-if="loadError" role="alert" class="notice">
-      {{ loadError }} <button type="button" @click="retry">Retry</button>
+      {{ t('myDay.loadError') }} <button type="button" @click="retry">{{ t('common.retry') }}</button>
     </div>
     <template v-else>
-      <p data-testid="count">{{ repairs.length }} {{ repairs.length === 1 ? 'repair' : 'repairs' }}</p>
-      <p v-if="notice" role="alert" class="notice">{{ notice }}</p>
-      <p v-if="!repairs.length">Nothing to do today</p>
+      <p data-testid="count">{{ t(repairs.length === 1 ? 'myDay.countOne' : 'myDay.countMany', { count: formatNumber(repairs.length) }) }}</p>
+      <p v-if="notice" role="alert" class="notice">{{ t('repair.conflict') }}</p>
+      <p v-if="!repairs.length">{{ t('myDay.empty') }}</p>
       <ul v-else class="cards">
         <li v-for="r in sorted" :key="r.id" class="card" data-testid="my-day-card">
           <div class="head">
@@ -182,7 +182,7 @@ async function advance(r: Repair) {
           <p class="bike">{{ bikeName(r) }}</p>
           <p class="problem">{{ r.description }}</p>
           <p v-if="cardErrors[r.id]" role="alert" class="notice">
-            {{ cardErrors[r.id] }} <RouterLink :to="`/repairs/${r.id}`">Open repair</RouterLink>
+            {{ msg(cardErrors[r.id]) }} <RouterLink :to="`/repairs/${r.id}`">{{ t('myDay.openRepair') }}</RouterLink>
           </p>
           <button type="button" class="next-step" data-testid="next-step" :disabled="pending.has(r.id)" @click="advance(r)">
             {{ buttonLabel(r) }}
@@ -190,7 +190,7 @@ async function advance(r: Repair) {
         </li>
       </ul>
     </template>
-    <div class="sr-only" aria-live="polite" data-testid="announcement">{{ announcement }}</div>
+    <div class="sr-only" aria-live="polite" data-testid="announcement">{{ msg(announcement) }}</div>
   </div>
 </template>
 

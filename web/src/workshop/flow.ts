@@ -1,11 +1,13 @@
+import { statusLabel } from '../repairStatus'
+
 export type Status = 'received' | 'diagnosed' | 'waiting_for_parts' | 'in_repair' | 'ready'
 
-export const COLUMNS: { status: Status; label: string }[] = [
-  { status: 'received', label: 'Received' },
-  { status: 'diagnosed', label: 'Diagnosed' },
-  { status: 'waiting_for_parts', label: 'Waiting for parts' },
-  { status: 'in_repair', label: 'In repair' },
-  { status: 'ready', label: 'Ready' },
+export const COLUMNS: { status: Status }[] = [
+  { status: 'received' },
+  { status: 'diagnosed' },
+  { status: 'waiting_for_parts' },
+  { status: 'in_repair' },
+  { status: 'ready' },
 ]
 
 // Mirrors the API status flow, limited to the statuses shown on the board.
@@ -23,10 +25,5 @@ export function canMove(from: Status, to: Status): boolean {
 
 export const isBoardStatus = (status: string): status is Status => COLUMNS.some((c) => c.status === status)
 
-// Label of a status; statuses without a column (collected, cancelled) get a readable fallback.
-export function labelOf(status: string): string {
-  const label = COLUMNS.find((c) => c.status === status)?.label
-  if (label) return label
-  const text = status.replace(/_/g, ' ')
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
+// Label of a status in the active language, also for statuses without a column (collected, cancelled).
+export const labelOf = statusLabel

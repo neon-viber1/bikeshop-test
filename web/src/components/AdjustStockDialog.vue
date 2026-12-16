@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import { adjustStock, type Part } from '../parts'
+import { failure, formatNumber, msg, t, type Msg } from '../i18n'
 
 const props = defineProps<{ part: Part }>()
 const emit = defineEmits<{ (e: 'saved', part: Part): void; (e: 'close'): void }>()
@@ -9,7 +10,7 @@ const dialog = ref<HTMLElement | null>(null)
 const amountInput = ref<HTMLInputElement | null>(null)
 const amount = ref<string | number>('')
 const reason = ref('')
-const error = ref('')
+const error = ref<Msg | null>(null)
 const busy = ref(false)
 
 onMounted(async () => {
@@ -53,20 +54,20 @@ async function submit() {
   if (busy.value) return
   const text = String(amount.value).trim()
   if (!/^[+-]?\d+$/.test(text) || Number(text) === 0) {
-    error.value = 'Amount must be a whole number other than zero.'
+    error.value = { key: 'adjust.error.amount' }
     return
   }
   if (!reason.value.trim()) {
-    error.value = 'A reason is required.'
+    error.value = { key: 'adjust.error.reason' }
     return
   }
-  error.value = ''
+  error.value = null
   busy.value = true
   try {
     const updated = await adjustStock(props.part.id, Number(text), reason.value.trim())
     emit('saved', updated)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not adjust stock.'
+    error.value = failure(e, 'adjust.error.failed')
   } finally {
     busy.value = false
   }
@@ -83,21 +84,21 @@ async function submit() {
       aria-labelledby="adjust-title"
       @keydown="onKeydown"
     >
-      <h2 id="adjust-title">Adjust stock: {{ part.sku }}</h2>
-      <p>{{ part.name }} (current stock {{ part.stock }})</p>
+      <h2 id="adjust-title">{{ t('adjust.title', { sku: part.sku }) }}</h2>
+      <p>{{ t('adjust.current', { name: part.name, stock: formatNumber(part.stock) }) }}</p>
       <form novalidate @submit.prevent="submit">
         <p>
-          <label for="adjust-amount">Amount</label><br />
+          <label for="adjust-amount">{{ t('adjust.amount') }}</label><br />
           <input id="adjust-amount" ref="amountInput" v-model="amount" type="number" step="1" required />
         </p>
         <p>
-          <label for="adjust-reason">Reason</label><br />
+          <label for="adjust-reason">{{ t('adjust.reason') }}</label><br />
           <input id="adjust-reason" v-model="reason" type="text" required />
         </p>
-        <p v-if="error" role="alert" class="error">{{ error }}</p>
+        <p v-if="error" role="alert" class="error">{{ msg(error) }}</p>
         <p class="actions">
-          <button type="submit" :disabled="busy">Save</button>
-          <button type="button" :disabled="busy" @click="emit('close')">Cancel</button>
+          <button type="submit" :disabled="busy">{{ t('common.save') }}</button>
+          <button type="button" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
         </p>
       </form>
     </div>

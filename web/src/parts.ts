@@ -1,3 +1,5 @@
+import { formatMoney } from './i18n'
+
 export interface Part {
   id: string
   sku: string
@@ -12,15 +14,8 @@ export function isLow(p: Pick<Part, 'stock' | 'minimumStock'>): boolean {
   return p.stock <= p.minimumStock
 }
 
-/** Formats whole cents as euros, e.g. 1250 -> "€ 12,50", 249900 -> "€ 2.499,00". */
-export function formatPrice(cents: number): string {
-  const sign = cents < 0 ? '-' : ''
-  const abs = Math.abs(Math.trunc(cents))
-  const euros = Math.floor(abs / 100)
-  const rest = String(abs % 100).padStart(2, '0')
-  const grouped = String(euros).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-  return `${sign}€ ${grouped},${rest}`
-}
+/** Formats whole cents as euros in the active language, e.g. 1250 -> "€12.50" (en) or "€ 12,50" (nl). */
+export const formatPrice = formatMoney
 
 async function errorFrom(res: Response): Promise<Error> {
   let msg = `Request failed (${res.status})`

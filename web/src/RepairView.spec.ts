@@ -61,7 +61,7 @@ describe('RepairView', () => {
       return url.endsWith('/mechanics') ? json([]) : url.includes('/bikes/') ? json(bike) : json(repair('collected'))
     })
     expect(w.text()).toContain('boom')
-    await w.get('button').trigger('click')
+    await w.get('main button').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('No further actions')
   })

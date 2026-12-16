@@ -28,7 +28,7 @@ describe('parseParts', () => {
     expect(rows[1]).toMatchObject({ line: 4, error: 'Price must be a number like 12.50 or 12,50' })
   })
   it('reports missing columns', () => {
-    expect(parseParts('sku,name,price,stock\nA,B,1,1')).toEqual({ error: 'Missing required column(s): minimum' })
+    expect(parseParts('sku,name,price,stock\nA,B,1,1')).toMatchObject({ error: 'Missing required column(s): minimum', issue: { key: 'csv.error.missingColumns', params: { columns: 'minimum' } } })
   })
   it('reports each invalid reason with a line number', () => {
     const rows = ok(
