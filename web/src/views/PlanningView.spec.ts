@@ -150,6 +150,28 @@ describe('PlanningView', () => {
     expect(fetchMock.mock.calls.some(([u]) => u === '/api/planning?week=2027-03-06')).toBe(true)
   })
 
+  it('quick clicks step from the requested week, not the one still on screen', async () => {
+    const pending: Array<() => void> = []
+    const { w, router } = await open((url) => {
+      if (url.startsWith('/api/planning?week=')) { // later weeks answer slowly
+        const wk = url.split('=')[1]
+        return new Promise((res) => { pending.push(() => res(new Response(JSON.stringify(planning(wk))))) })
+      }
+      return base(url) ?? json({})
+    })
+    await w.get('[data-testid="week-prev"]').trigger('click')
+    await w.get('[data-testid="week-prev"]').trigger('click') // no response yet
+    await flushPromises()
+    expect(router.currentRoute.value.query.week).toBe('2026-12-21')
+    await w.get('[data-testid="week-next"]').trigger('click')
+    await w.get('[data-testid="week-next"]').trigger('click')
+    await w.get('[data-testid="week-next"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.week).toBe('2027-01-11')
+    pending.forEach((f) => f())
+    await flushPromises()
+  })
+
   it('ignores an older week response that arrives after a newer one', async () => {
     let releaseOld: () => void = () => {}
     const { w, router } = await open((url) => {

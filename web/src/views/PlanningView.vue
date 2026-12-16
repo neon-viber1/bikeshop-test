@@ -54,9 +54,19 @@ async function load() {
 onMounted(load)
 watch(weekParam, load)
 
-const go = (w: string | null) => router.push({ path: '/planning', query: w ? { week: w } : {} })
-const prevWeek = () => week.value && go(shiftDate(week.value.weekStart, -7))
-const nextWeek = () => week.value && go(shiftDate(week.value.weekStart, 7))
+// the week asked for last; set at once, because the route and the response
+// both arrive later than a second quick click
+let requested: string | null = null
+const go = (w: string | null) => {
+  requested = w
+  return router.push({ path: '/planning', query: w ? { week: w } : {} })
+}
+watch(weekParam, (w) => { requested = w || null })
+// step from the week that was asked for (the URL), not from the one on screen:
+// that only changes once a response arrives, so quick clicks would lose a step
+const stepBase = () => requested || weekParam.value || week.value?.weekStart || ''
+const prevWeek = () => stepBase() && go(shiftDate(stepBase(), -7))
+const nextWeek = () => stepBase() && go(shiftDate(stepBase(), 7))
 const thisWeek = () => go(null)
 
 const openDays = computed(() => week.value?.days.filter((d) => d.open) ?? [])
