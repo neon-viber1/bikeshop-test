@@ -207,6 +207,29 @@ test('AC6 a frame number in use never creates a second bike and the existing bik
   expect((await bikesFor(request, 'FR-01001')).total).toBe(1)
 })
 
+test('AC6 a new customer with a frame number in use is stopped before the customer is created', async ({ page, request }) => {
+  const tag = uid()
+  const email = `${tag}@e2e.example.com`
+  await page.goto('/workshop/check-in')
+  await page.getByRole('button', { name: 'New customer' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('New ' + tag)
+  await page.getByLabel('Phone').fill(`+31 6 ${Math.floor(10000000 + Math.random() * 89999999)}`)
+  await page.getByLabel('Email (optional)').fill(email)
+  await page.getByLabel('Brand').fill('B' + tag)
+  await page.getByLabel('Model').fill('M' + tag)
+  await page.getByLabel('Frame number').fill('FR-01001')
+  await page.getByLabel('Type').selectOption('city')
+  await page.getByLabel('Description').fill('x')
+  await page.getByRole('button', { name: 'Check in' }).click()
+  await expect(page.getByText('Frame number already in use')).toBeVisible()
+  await expect(page.getByLabel('Frame number')).toBeFocused()
+  expect(await customersWith(request, email)).toHaveLength(0)
+  expect((await bikesFor(request, 'FR-01001')).total).toBe(1)
+  await page.getByRole('button', { name: 'Use this bike' }).click()
+  await expect(page.getByTestId('selected-customer')).toContainText('Anna Kowalski')
+  expect(await customersWith(request, email)).toHaveLength(0)
+})
+
 test('AC7 open repair on the bike warns with its number and needs a tick', async ({ page, request }) => {
   const c = await mkCustomer(request)
   const b = await mkBike(request, c.id)

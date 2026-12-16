@@ -166,6 +166,17 @@ async function submit() {
   Object.keys(errors).forEach((k) => delete errors[k])
   submitError.value = ''
   const bad = validate()
+  frameConflict.value = null
+  if (creatingBike.value && !createdBike.value && newBike.frameNumber.trim() && !bad.includes('frameNumber')) {
+    // Check before anything is created, so a taken frame number never leaves an orphan customer behind.
+    const taken = allBikes.value.find((b) => b.frameNumber.toLowerCase() === newBike.frameNumber.trim().toLowerCase())
+    if (taken) {
+      errors.frameNumber = 'Frame number already in use'
+      frameConflict.value = taken
+      bad.push('frameNumber')
+      bad.sort((a, b) => Object.keys(fieldIds).indexOf(a) - Object.keys(fieldIds).indexOf(b))
+    }
+  }
   if (duplicateCustomer.value && !confirmDuplicate.value) {
     errors.duplicate = 'Confirm that you want to create the customer anyway, or use the existing customer'
     bad.push('duplicate')
