@@ -32,12 +32,23 @@ export async function getBikes(): Promise<Bike[]> {
 }
 export const getBike = (id: string) => getJSON<Bike>(`/api/bikes/${id}`)
 
+// The API may require an If-Match header (the repair's current ETag) on status changes.
+async function currentETag(id: string): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/repairs/${id}`)
+    return res.ok ? res.headers?.get?.('ETag') ?? null : null
+  } catch {
+    return null
+  }
+}
+
 export async function patchStatus(id: string, status: Status): Promise<Repair> {
   let res: Response
+  const etag = await currentETag(id)
   try {
     res = await fetch(`/api/repairs/${id}/status`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
       body: JSON.stringify({ status }),
     })
   } catch {

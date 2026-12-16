@@ -26,7 +26,12 @@ async function createRepair(request: APIRequestContext, opts: { bikeId?: string;
   expect(res.status()).toBe(201)
   const repair: Repair = await res.json()
   for (const status of opts.path ?? []) {
-    const p = await request.patch(`/api/repairs/${repair.id}/status`, { data: { status } })
+    // newer API versions require the current ETag in If-Match
+    const etag = (await request.get(`/api/repairs/${repair.id}`)).headers()['etag']
+    const p = await request.patch(`/api/repairs/${repair.id}/status`, {
+      data: { status },
+      headers: etag ? { 'If-Match': etag } : {},
+    })
     expect(p.ok()).toBeTruthy()
   }
   return repair
