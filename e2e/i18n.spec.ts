@@ -116,6 +116,10 @@ test('AC1/AC6: every existing page is Dutch after the switch, with no English te
       english: ['Low stock', 'Adjust stock', 'Import CSV', 'Export CSV', 'Price', 'Name', 'Actions'],
     },
     {
+      url: '/reports', heading: 'Rapporten', dutch: ['Rapporten'],
+      english: ['Reports', 'Time per step', 'Turnaround per week', 'No repairs became ready', 'Loading report', 'Longest'],
+    },
+    {
       url: `/repairs/${repair.id}`, heading: `Reparatie ${repair.number}`,
       dutch: ['Probleem', 'Eigenaar', 'Geschiedenis', 'Volgende acties', 'Onderdelen en arbeid', 'Nieuwe offerte maken', 'Gediagnosticeerd', 'bakfiets'],
       english: ['Problem', 'Owner', 'History', 'Next actions', 'Parts and labour', 'Make a new quote', 'Unit price', 'Quantity', 'Cancel repair', 'Mark as', 'Labour', 'Diagnosed', 'cargo', 'Frame number', 'Phone'],

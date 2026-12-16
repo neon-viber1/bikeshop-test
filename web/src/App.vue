@@ -16,6 +16,7 @@ onMounted(refreshLowCount)
     <RouterLink to="/my-day">{{ t('nav.myDay') }}</RouterLink>
     <RouterLink to="/customers">{{ t('nav.customers') }}</RouterLink>
     <RouterLink to="/workshop">{{ t('nav.workshop') }}</RouterLink>
+    <RouterLink to="/reports">{{ t('nav.reports') }}</RouterLink>
     <RouterLink to="/parts">
       {{ t('nav.parts') }}
       <span v-if="lowStockCount > 0" class="badge" data-testid="low-stock-badge">{{ formatNumber(lowStockCount) }}<span class="sr-only"> {{ t('nav.partsLow') }}</span></span>

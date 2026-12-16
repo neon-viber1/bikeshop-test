@@ -83,6 +83,16 @@ const money = (l: Locale) => new Intl.NumberFormat(FORMAT_TAGS[l], { style: 'cur
 export const formatMoney = (cents: number): string => money(locale.value).format(cents / 100)
 export const formatNumber = (n: number): string => new Intl.NumberFormat(FORMAT_TAGS[locale.value]).format(n)
 
+/** A number with a fixed count of decimals: en "1.3", nl "1,3". */
+export const formatDecimal = (n: number, digits = 1): string =>
+  new Intl.NumberFormat(FORMAT_TAGS[locale.value], { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n)
+
+/** A calendar day (YYYY-MM-DD) as day and short month: en "Mar 1"/"1 Mar", nl "1 mrt". */
+export const formatDayMonth = (ymd: string): string => {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Intl.DateTimeFormat(FORMAT_TAGS[locale.value], { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)))
+}
+
 const dateOptions: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' }
 const timeOptions: Intl.DateTimeFormatOptions = { ...dateOptions, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
 
