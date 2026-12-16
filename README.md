@@ -39,6 +39,13 @@ JSON endpoints under `/api` (errors are `{"error": "...", "field": "..."}`):
 
 The dev server starts with 12 customers and 25 bikes; tests start with an empty store.
 
+## Customers page
+
+`/customers` lists bikes with their customer, 20 per page, with Previous/Next
+paging, sorting by Customer or Brand, a search box and a type filter. The list
+state is kept in the URL query (`q`, `type`, `sort`, `page`), so reloads, shared
+links and the browser's Back/Forward buttons show the same list.
+
 ## Build
 
 ```
