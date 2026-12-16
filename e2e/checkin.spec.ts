@@ -2,7 +2,9 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import fs from 'node:fs'
 import path from 'node:path'
 
-const API = 'http://localhost:3001/api'
+// The check-in tests run against their own API and web server (see playwright.config.ts),
+// so the records they create never show up in the shared server used by the other specs.
+const API = 'http://localhost:3002/api'
 
 const shotDir = () => {
   const d = process.env.TEST_CASE_SCREENSHOT_DIR || path.join(__dirname, 'screenshots')
