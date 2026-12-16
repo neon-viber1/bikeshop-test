@@ -1,3 +1,162 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { BIKE_TYPES, fetchBikes, fetchCustomers, type Bike, type Customer } from '../api'
+import { ariaSort, nextSort, parseQuery, toQuery, type ListState } from '../listQuery'
+
+const route = useRoute()
+const router = useRouter()
+
+const state = computed(() => parseQuery(route.query))
+const searchText = ref(state.value.q)
+
+const status = ref<'loading' | 'ready' | 'empty' | 'error'>('loading')
+const bikes = ref<Bike[]>([])
+const total = ref(0)
+const pageSize = ref(20)
+const customers = ref<Record<string, Customer>>({})
+
+let requestId = 0
+let controller: AbortController | null = null
+let debounce: ReturnType<typeof setTimeout> | undefined
+let typing = false
+
+async function load() {
+  const id = ++requestId
+  controller?.abort()
+  const ctl = (controller = new AbortController())
+  status.value = 'loading'
+  const s = state.value
+  try {
+    const [page, list] = await Promise.all([
+      fetchBikes(s, ctl.signal),
+      Object.keys(customers.value).length ? Promise.resolve(null) : fetchCustomers(ctl.signal),
+    ])
+    if (id !== requestId) return
+    if (list) customers.value = Object.fromEntries(list.map((c) => [c.id, c]))
+    bikes.value = page.items
+    total.value = page.total
+    pageSize.value = page.pageSize
+    status.value = page.items.length === 0 ? 'empty' : 'ready'
+  } catch (e) {
+    if (id !== requestId) return
+    if (e instanceof DOMException && e.name === 'AbortError') return
+    status.value = 'error'
+  }
+}
+
+watch(() => route.query, () => {
+  if (route.path !== '/customers') return
+  // keep the input in step with the URL (Back/Forward, shared links)
+  if (!typing) searchText.value = state.value.q
+  load()
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  clearTimeout(debounce)
+  controller?.abort()
+  requestId++
+})
+
+function go(next: ListState) {
+  router.push({ query: toQuery(next) })
+}
+
+function onSearch() {
+  clearTimeout(debounce)
+  typing = true
+  debounce = setTimeout(() => {
+    typing = false
+    if (searchText.value !== state.value.q) go({ ...state.value, q: searchText.value, page: 1 })
+  }, 250)
+}
+function onType(e: Event) {
+  clearTimeout(debounce)
+  typing = false
+  go({ ...state.value, type: (e.target as HTMLSelectElement).value, page: 1 })
+}
+function sortBy(column: string) {
+  clearTimeout(debounce)
+  typing = false
+  go({ ...state.value, sort: nextSort(state.value.sort, column), page: 1 })
+}
+function setPage(p: number) {
+  go({ ...state.value, page: p })
+}
+
+const range = computed(() => {
+  if (total.value === 0) return '0 of 0'
+  const start = (state.value.page - 1) * pageSize.value + 1
+  const end = Math.min(state.value.page * pageSize.value, total.value)
+  if (start > total.value) return `0 of ${total.value}`
+  return `${start}-${end} of ${total.value}`
+})
+const hasNext = computed(() => state.value.page * pageSize.value < total.value)
+const canPrev = computed(() => state.value.page > 1)
+const arrow = (col: string) => (state.value.sort === col ? '▲' : state.value.sort === '-' + col ? '▼' : '')
+</script>
+
 <template>
   <h1>Customers</h1>
+
+  <div class="controls">
+    <label>Search
+      <input type="search" v-model="searchText" @input="onSearch" />
+    </label>
+    <label>Type
+      <select :value="state.type" @change="onType">
+        <option value="">All types</option>
+        <option v-for="t in BIKE_TYPES" :key="t" :value="t">{{ t }}</option>
+      </select>
+    </label>
+  </div>
+
+  <p v-if="status === 'loading'" role="status">Loading…</p>
+  <div v-else-if="status === 'error'" role="alert" class="error">
+    <p>Could not load bikes</p>
+    <button type="button" @click="load">Retry</button>
+  </div>
+  <p v-else-if="status === 'empty'" role="status">No bikes found</p>
+
+  <table v-if="status === 'ready'">
+    <thead>
+      <tr>
+        <th scope="col" :aria-sort="ariaSort(state.sort, 'customer')">
+          <button type="button" @click="sortBy('customer')">Customer <span aria-hidden="true">{{ arrow('customer') }}</span></button>
+        </th>
+        <th scope="col">Phone</th>
+        <th scope="col" :aria-sort="ariaSort(state.sort, 'brand')">
+          <button type="button" @click="sortBy('brand')">Brand <span aria-hidden="true">{{ arrow('brand') }}</span></button>
+        </th>
+        <th scope="col">Model</th>
+        <th scope="col">Type</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="b in bikes" :key="b.id">
+        <td>{{ customers[b.customerId]?.name ?? '' }}</td>
+        <td>{{ customers[b.customerId]?.phone ?? '' }}</td>
+        <td>{{ b.brand }}</td>
+        <td>{{ b.model }}</td>
+        <td>{{ b.type }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="pager">
+    <button type="button" :disabled="!canPrev" @click="setPage(state.page - 1)">Previous</button>
+    <span data-testid="range" aria-live="polite">{{ status === 'error' ? '' : range }}</span>
+    <button type="button" :disabled="!hasNext" @click="setPage(state.page + 1)">Next</button>
+  </div>
 </template>
+
+<style scoped>
+.controls { display: flex; gap: 1rem; margin: 1rem 0; }
+.controls label { display: flex; flex-direction: column; font-size: 0.875rem; gap: 0.25rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #ddd; }
+th button { font: inherit; font-weight: bold; background: none; border: 0; cursor: pointer; padding: 0; }
+.pager { display: flex; gap: 1rem; align-items: center; margin-top: 1rem; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.error { color: #b00020; }
+</style>

@@ -1,0 +1,67 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory } from 'vue-router'
+import CustomersView from './CustomersView.vue'
+import { makeRouter } from '../router'
+
+const customers = [{ id: 'c1', name: 'Anna', phone: '111' }]
+const bike = (n: number) => ({ id: 'b' + n, customerId: 'c1', brand: 'B' + n, model: 'M', frameNumber: 'F' + n, type: 'city' })
+const pageOf = (n: number, total = n) => ({ items: Array.from({ length: n }, (_, i) => bike(i)), total, page: 1, pageSize: 20 })
+const json = (b: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(b), { status }))
+
+async function mountAt(path: string) {
+  const router = makeRouter(createMemoryHistory())
+  router.push(path)
+  await router.isReady()
+  const w = mount(CustomersView, { global: { plugins: [router] } })
+  await flushPromises()
+  return { w, router }
+}
+
+describe('CustomersView', () => {
+  beforeEach(() => vi.useRealTimers())
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('renders rows, range, sort state and button states', async () => {
+    vi.stubGlobal('fetch', vi.fn((url: string) => (url.includes('/api/customers') ? json(customers) : json(pageOf(20, 25)))))
+    const { w } = await mountAt('/customers?sort=-brand')
+    expect(w.findAll('tbody tr')).toHaveLength(20)
+    expect(w.get('[data-testid=range]').text()).toBe('1-20 of 25')
+    expect(w.findAll('th')[2].attributes('aria-sort')).toBe('descending')
+    expect(w.findAll('th')[0].attributes('aria-sort')).toBe('none')
+    const [prev, next] = w.findAll('.pager button')
+    expect(prev.attributes('disabled')).toBeDefined()
+    expect(next.attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows an error with Retry that recovers', async () => {
+    let fail = true
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.includes('/api/customers')) return json(customers)
+      return fail ? json({ error: 'x' }, 500) : json(pageOf(2))
+    }))
+    const { w } = await mountAt('/customers')
+    expect(w.get('[role=alert]').text()).toContain('Retry')
+    fail = false
+    await w.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(w.findAll('tbody tr')).toHaveLength(2)
+  })
+
+  it('ignores a late response for an earlier query', async () => {
+    const resolvers: Record<string, (r: Response) => void> = {}
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.includes('/api/customers')) return json(customers)
+      const q = new URL(url, 'http://x').searchParams.get('q') ?? ''
+      return new Promise<Response>((res) => { resolvers[q] = res })
+    }))
+    const { w, router } = await mountAt('/customers?q=slow')
+    await router.push('/customers?q=fast')
+    await flushPromises()
+    resolvers['fast'](new Response(JSON.stringify(pageOf(1)), { status: 200 }))
+    await flushPromises()
+    resolvers['slow'](new Response(JSON.stringify(pageOf(5)), { status: 200 }))
+    await flushPromises()
+    expect(w.findAll('tbody tr')).toHaveLength(1)
+  })
+})
